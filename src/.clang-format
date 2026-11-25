@@ -1,0 +1,22 @@
+---
+Language: cpp
+BasedOnStyle: Mozilla
+UseTab: Never
+IndentWidth: 2
+TabWidth: 2
+ColumnLimit: 0
+---
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterControlStatement: MultiLine
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: false
+  AfterObjCDeclaration: true
+  AfterStruct: true
+  AfterUnion: true
+  BeforeCatch: true
+  BeforeElse: true
+  IndentBraces: true
+...
