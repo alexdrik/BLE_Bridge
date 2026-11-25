@@ -272,16 +272,15 @@ void ESP_init()
   // 3. Systemdaten-Modell initialisieren
   systemData.cadenceRPM = 0;
   systemData.heartRateBPM = 0;
-  pulsGurtData.batteryPercent = 100;
+  systemData.controlMode = OpMode::HOMING;
+  
   gpioData.pedalPulseDetected = false;
   systemData.currentGear = 4;
-  gpioData.targetMotorPosition = 0;
-  systemData.controlMode = OpMode::HOMING;
   systemData.speedKmH = 0.0f;
-  ftmsData.targetSlope = 0.0f;
   systemData.currentPowerWatt = 0;
-  pulsGurtData.hrSensorConnected = false;
+  
   ftmsData.btClientConnected = false;
+  ftmsData.targetSlope = 0.0f;
 
   // --- 4. PULSGURT MIT 90 BPM INITIALISIEREN ---
   pulsGurtData.hrSensorConnected = false;
@@ -299,7 +298,10 @@ void ESP_init()
   gpioData.currentMotorState = MotorState::STOPPED;
   gpioData.motorStateStartTime = 0;
   gpioData.activeDirectionPos = true;
+  gpioData.actualMotorPosition = 100;
+  gpioData.targetMotorPosition = 0;
 
+  
   Serial.println(
       "-> [1] ESP32-Basis & Interrupt-GPIOs erfolgreich konfiguriert.");
 }

@@ -58,6 +58,7 @@ void setup()
   ESP_init();
   Display_init();
   WLAN_init();
+  WebDashboard_init();
   Bluetooth_init();
 
   // Ergometer an Core 1 pinnen (Echtzeitsteuerung)
@@ -92,6 +93,7 @@ void wirelessConnectivityLoop(void *pvParameters)
     {
       handleWlanOTA();             // Lauscht auf Core 0 nach OTA-Updates
       handleHeartRateConnection(); // Behandelt Pulsgurt-Verbindungen auf Core 0
+      handleWebDashboard();
       vTaskDelay(pdMS_TO_TICKS(100)); // 100ms CPU-Entlastand für Core 0
     }
 }

@@ -7,6 +7,15 @@
 #include <BLEDevice.h>
 #include <stdint.h>
 
+void WebDashboard_init();
+void handleWebDashboard();
+
+inline volatile bool webSimActive = false;
+inline volatile int32_t webSimCadence = 85;
+inline volatile float webSimSlope = 0.0f;
+inline volatile uint32_t webSimRefTriggerUntil = 0;
+
+void simulateMotorHardware();
 // ==============================================================================
 inline volatile uint32_t rxControlMode = 0;
 inline volatile uint32_t rxTargetPower = 0;
