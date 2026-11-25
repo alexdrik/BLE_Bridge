@@ -9,12 +9,8 @@ void wirelessConnectivityLoop(void *pvParameters);
 void handleHeartRateConnection();
 
 /*
-Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore* |
-ForEach-Object {Write-Output
-"==============================================================================`nFILE:
-$($_.FullName)`n==============================================================================`n";
-Get-Content $_.FullName; Write-Output "`n`n" } | Out-File -FilePath
-"Gesamter_Code.txt" -Encoding utf8 Get-Content Gesamter_Code.txt | Set-Clipboard
+Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore* | ForEach-Object {Write-Output "==============================================================================`nFILE:$($_.FullName)`n==============================================================================`n"; Get-Content $_.FullName; Write-Output "`n`n" } | Out-File -FilePath "Gesamter_Code.txt" -Encoding utf8 
+Get-Content Gesamter_Code.txt | Set-Clipboard 
 
 todo:
 Code umbauen auf: "float calculatePower(float slope, float speed, float
@@ -26,54 +22,34 @@ Aufrufhierarchie mit Doxygen ausprobieren
  *                         PROGRAMMAUFRUF-HIERARCHIE
  * ==============================================================================
  * [Core 0] - Funkverbindungen, Netzwerk & System (Hintergrund-Tasks)
- *   +-- wirelessConnectivityLoop()         (Eigener Task auf Core 0, Intervall:
-100ms)
- *         |-- handleWlanOTA()              (Lauscht auf Core 0 völlig autark
-nach OTA-Updates)
- *         +-- handleHeartRateConnection()  (Verwaltet die Verbindung zum
-BLE-Pulsgurt)
+ *   +-- wirelessConnectivityLoop()         (Eigener Task auf Core 0, Intervall: 100ms)
+ *         |-- handleWlanOTA()              (Lauscht auf Core 0 völlig autark nach OTA-Updates)
+ *         +-- handleHeartRateConnection()  (Verwaltet die Verbindung zum BLE-Pulsgurt)
  * ------------------------------------------------------------------------------
  * [Core 1] - Applikation & Hardware-Echtzeitsteuerung (Haupt-Tasks)
  *   +-- setup()                             (Einstiegspunkt für Core 1)
- *   |     |-- ESP_init()                    (Basis-GPIOs konfigurieren &
-Variablen nullen)
- *   |     |-- Display_init()                (Display-Hardware starten & Gitter
-leeren)
- *   |     |-- WLAN_init()                   (WLAN-Verbindung starten & OTA
-initialisieren)
- *   |     |-- Bluetooth_init()              (BLE-Server starten, FTMS & HR-Scan
-aktivieren)
- *   |     |-- xTaskCreatePinned...          (ErgometerTask erstellen und an
-Core 1 binden)
- *   |     +-- xTaskCreatePinned...          (WirelessTask erstellen und an Core
-0 binden)
- *   +-- loop()                              (Leerlauf-Sicherungs-Task / Schläft
-für Watchdog)
- *   +-- ErgometerLoop()                     (Hauptschleife auf Core 1,
-Intervall: 10ms)
+ *   |     |-- ESP_init()                    (Basis-GPIOs konfigurieren & Variablen nullen)
+ *   |     |-- Display_init()                (Display-Hardware starten & Gitter leeren)
+ *   |     |-- WLAN_init()                   (WLAN-Verbindung starten & OTA initialisieren)
+ *   |     |-- Bluetooth_init()              (BLE-Server starten, FTMS & HR-Scanaktivieren)
+ *   |     |-- xTaskCreatePinned...          (ErgometerTask erstellen und an Core 1 binden)
+ *   |     +-- xTaskCreatePinned...          (WirelessTask erstellen und an Core 0 binden)
+ *   +-- loop()                              (Leerlauf-Sicherungs-Task / Schläft für Watchdog)
+ *   +-- ErgometerLoop()                     (Hauptschleife auf Core 1, Intervall: 10ms)
  *         +-- main_prg()                    (Das zentrale Steuerungsprogramm)
  *               |-- [INPUTS EINLESEN]
- *               |     |-- getFTMSInputs()   (Empfängt Steigungsdaten von
-Kinomap)
- *               |     |-- getPulsInputs()   (Gefilterten Puls & Batteriewerte
-einlesen)
- *               |     +-- getGPIOInputs()   (Physische Taster &
-Ist-Motorposition einlesen)
+ *               |     |-- getFTMSInputs()   (Empfängt Steigungsdaten von Kinomap)
+ *               |     |-- getPulsInputs()   (Gefilterten Puls & Batteriewerte einlesen)
+ *               |     +-- getGPIOInputs()   (Physische Taster & Ist-Motorposition einlesen)
  *               |-- [VERARBEITUNG & BERECHNUNG]
- *               |     |-- calcCtrlMode()    (Regelungsmodus bestimmen: MANUAL,
-PULS, SIMU)
- *               |     |-- calcGear()        (Geschwindigkeit, Strecke &
-Soll-Torque berechnen)
- *               |     +-- calcMotorPos()    (Soll-Drehmoment in
-Soll-Motorschritte mappen)
+ *               |     |-- calcCtrlMode()    (Regelungsmodus bestimmen: MANUAL, PULS, SIMU)
+ *               |     |-- calcGear()        (Geschwindigkeit, Strecke & Soll-Torque berechnen)
+ *               |     +-- calcMotorPos()    (Soll-Drehmoment in Soll-Motorschritte mappen)
  *               |-- [OUTPUTS SCHREIBEN]
- *               |     |-- setGPIOOutputs()  (Stellmotor mit
-Backlash-Kompensation & Rampen ansteuern)
- *               |     +-- setFTMSOutputs()  (Live-Fahrdaten über Bluetooth an
-Kinomap senden)
+ *               |     |-- setGPIOOutputs()  (Stellmotor mit Backlash-Kompensation & Rampen ansteuern)
+ *               |     +-- setFTMSOutputs()  (Live-Fahrdaten über Bluetooth an Kinomap senden)
  *               |-- [DIAGNOSE]
- *                     +-- showDiagData()    (Echtzeit-Matrix & TFT-Display
-aktualisieren)
+ *                     +-- showDiagData()    (Echtzeit-Matrix & TFT-Display aktualisieren)
  * ==============================================================================
  */
 

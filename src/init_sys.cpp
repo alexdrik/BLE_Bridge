@@ -7,15 +7,82 @@
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
-#include <TFT_eSPI.h>
+// #include <TFT_eSPI.h>
 #include <WiFi.h>
+
+#define LGFX_USE_V1
+#include <LovyanGFX.hpp>
+//#include <LGFX_AUTODETECT.hpp>
+
+class LGFX : public lgfx::LGFX_Device
+{
+  lgfx::Panel_ST7789 _panel_instance;
+  lgfx::Bus_Parallel8 _bus_instance;
+  lgfx::Light_PWM _light_instance;
+
+public:
+  LGFX(void)
+  {
+    {
+      auto cfg = _bus_instance.config();
+      cfg.freq_write = 16000000;
+      cfg.pin_wr = 8;
+      cfg.pin_rd = 9;
+      cfg.pin_rs = 7; // DC
+      cfg.pin_d0 = 39;
+      cfg.pin_d1 = 40;
+      cfg.pin_d2 = 41;
+      cfg.pin_d3 = 42;
+      cfg.pin_d4 = 45;
+      cfg.pin_d5 = 46;
+      cfg.pin_d6 = 47;
+      cfg.pin_d7 = 48;
+      _bus_instance.config(cfg);
+      _panel_instance.setBus(&_bus_instance);
+    }
+
+    {
+      auto cfg = _panel_instance.config();
+      cfg.pin_cs = 6;
+      cfg.pin_rst = 5;
+      cfg.pin_busy = -1;
+      cfg.panel_width = 170;
+      cfg.panel_height = 320;
+      cfg.offset_x = 35;
+      cfg.offset_y = 0;
+      cfg.offset_rotation = 0;
+      cfg.dummy_read_pixel = 8;
+      cfg.dummy_read_bits = 1;
+      cfg.readable = true;
+      cfg.invert = true;
+      cfg.rgb_order = false;
+      cfg.dlen_16bit = false;
+      _panel_instance.config(cfg);
+    }
+
+    {
+      auto cfg = _light_instance.config();
+      cfg.pin_bl = 38;
+      cfg.invert = false;
+      cfg.freq = 44100;
+      cfg.pwm_channel = 7;
+      _light_instance.config(cfg);
+      _panel_instance.setLight(&_light_instance);
+    }
+
+    setPanel(&_panel_instance);
+  }
+};
+
+extern LGFX tft;
+//extern TFT_eSPI tft;
+
 
 // Physische Definition der globalen Bluetooth-Zeiger (nur hier!)
 BLEServer *pServer = nullptr;
 BLECharacteristic *pControlPointCharacteristic = nullptr;
 BLECharacteristic *pBikeDataCharacteristic = nullptr;
 
-extern TFT_eSPI tft;
 
 static BLEUUID hrServiceUUID("0000180d-0000-1000-8000-00805f9b34fb");
 static BLEUUID hrCharUUID("00002a37-0000-1000-8000-00805f9b34fb");
@@ -179,7 +246,9 @@ void initHeartRateScan()
 void ESP_init()
 {
   Serial.begin(115200);
-
+  delay(1500); // Wartet auf USB-CDC-Verbindung unter Windows
+  Serial.println("=== BOOT START ===");
+  
   // 1. GPIO Pins konfigurieren (Mit internen Pull-Ups)
   pinMode(KADENCE_PIN, INPUT_PULLUP);
   pinMode(INKREMENTAL_PIN, INPUT_PULLUP);
@@ -290,14 +359,33 @@ void WLAN_init()
 
 void Display_init()
 {
+
+   // 1. ZUERST Stromversorgung für das Display einschalten!
   pinMode(PIN_POWER_ON, OUTPUT);
   digitalWrite(PIN_POWER_ON, HIGH);
-  pinMode(PIN_LCD_BL, OUTPUT);
-  digitalWrite(PIN_LCD_BL, HIGH);
+  delay(100); // Kurze Wartezeit, damit der Display-Chip stabil hochfährt
 
+  // 2. Hardware-Reset des ST7789-Chips erzwingen (löst das "halb weiß / halb schwarz"-Problem!)
+  pinMode(5, OUTPUT);
+  digitalWrite(5, HIGH);
+  delay(50);
+  digitalWrite(5, LOW);
+  delay(50);
+  digitalWrite(5, HIGH);
+  delay(150);
+
+  // 3. DANN erst das Display initialisieren
   tft.init();
-  tft.setRotation(3);
-  tft.fillScreen(TFT_BLACK);
+  tft.setRotation(1); // Querformat (1 oder 3)
+  tft.setBrightness(255); // Volle Helligkeit über LovyanGFX!
+  tft.fillScreen(TFT_RED); // Test: Wird der gesamte Bildschirm KNALLROT?
+  tft.setTextColor(TFT_WHITE, TFT_RED);
+  tft.setTextSize(2);
+  tft.drawString("HALLO ESP32!", 20, 40);
+
+  // 4. Hintergrundbeleuchtung einschalten
+  //pinMode(PIN_LCD_BL, OUTPUT);
+  //digitalWrite(PIN_LCD_BL, HIGH);
 
   // Gitter des neuen displayData-Structs beim Start leeren
   for (uint32_t r = 0; r < MATRIX_ROWS; r++)
