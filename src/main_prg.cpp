@@ -3,7 +3,7 @@
 void main_prg()
 {
   // 1. Inputs einlesen -> getInputs.cpp
-  getFTMSInputs();
+  getWebInputs();
   getPulsInputs();
   getGPIOInputs();
 
@@ -15,8 +15,9 @@ void main_prg()
   // 3. Outputs schreiben -> setOutputs.cpp
   setGPIOOutputs();
   simulateMotorHardware();
-  setFTMSOutputs();
+  // setWebOutputs();
 
   // 4. Diagnose ausgeben -> diag_Display.cpp
-  showDiagData();
+  // showDiagOnboardDisplay();
+  //showDiagHotSport();
 }

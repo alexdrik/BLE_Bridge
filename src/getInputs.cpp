@@ -4,25 +4,13 @@
 #include <Arduino.h>
 
 // ==============================================================================
-void getFTMSInputs()
+void getWebInputs()
 {
-  // Threadsichere Zuweisung an die Hauptdatenstruktur von Core 1
-  ftmsData.btClientConnected = rxBtConnected;
-  ftmsData.targetSlope = rxTargetSlope;
-  ftmsData.targetPowerWatt = (int32_t)rxTargetPower;
-  ftmsData.rxControlMode = (OpMode)rxControlMode;
-  ftmsData.windSpeed = rxWindSpeed;
-  ftmsData.crr = rxCrr;
-  ftmsData.cw = rxCw;
+  webData.simActive = webSimActive;
+  webData.targetSlope = webSimSlope;
 }
 
 // ==============================================================================
-
-// Pulsgurt-Daten
-extern volatile int32_t rxHeartRate;
-extern volatile int32_t rxHrBattery;
-extern volatile bool rxHrConnected;
-
 void getPulsInputs()
 {
   // Da Core 0 den Puls-Filter live und synchron bei jedem BLE-Empfang

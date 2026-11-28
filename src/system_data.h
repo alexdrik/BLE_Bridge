@@ -26,17 +26,12 @@ enum class MotorState : int32_t {
 };
 
 // ==============================================================================
-// 1. SCHNITTSTELLE: Bluetooth FTMS (Kinomap)
+// 1. SCHNITTSTELLE: Web-Simulation / Handy-Steuerung
 // ==============================================================================
-struct FTMSServiceData
+struct WebSimData
 {
-  bool btClientConnected;   // Verbindung zur App aktiv
-  float targetSlope;        // Soll-Steigung von der App in %
-  uint32_t targetPowerWatt; // Soll-Leistung von der App im ERG-Modus
-  OpMode rxControlMode;     // Von der App angeforderter Modus (Simu/Manual)
-  float windSpeed;
-  float crr;
-  float cw;
+  bool simActive;    // Strecken-Simulation auf Webseite aktiv
+  float targetSlope; // Soll-Steigung von der Webseite in %
 };
 
 // ==============================================================================
@@ -62,18 +57,11 @@ struct GPIOHardwareData
 {
   // Live-Zustände der physikalischen Pins (Wichtig für Diagnose und Logik)
   bool cadenceRawPulse;        // Momentaner Zustand von GPIO 10 (Reed-Sensor)
-  bool encoderRawPulse;        // Momentaner Zustand von GPIO 11
-                               // (Motor-Inkrementalgeber)
-  bool referenceSwitchPressed; // Momentaner Zustand von GPIO 12
-                               // (Referenzschalter, entprellt/aktiviert)
-
-  bool pedalPulseDetected; // Signalisiert, dass ein Kurbel-Umdrehungs-Impuls
-                           // erkannt wurde (ISR-Trigger)
-  uint32_t actualMotorPosition; // Aktuell gezählte Schrittzahl des
-                                // Inkrementalgebers (Ist-Wert)
-  uint32_t targetMotorPosition; // Anzufahrende Ziel-Schrittzahl des Stellmotors
-                                // (Soll-Wert)
-
+  bool encoderRawPulse;        // Momentaner Zustand von GPIO 11 (Motor-Inkrementalgeber)
+  bool referenceSwitchPressed; // Momentaner Zustand von GPIO 12 (Referenzschalter, entprellt/aktiviert)
+  bool pedalPulseDetected; // Signalisiert, dass ein Kurbel-Umdrehungs-Impuls erkannt wurde (ISR-Trigger)
+  uint32_t actualMotorPosition; // Aktuell gezählte Schrittzahl des Inkrementalgebers (Ist-Wert)
+  uint32_t targetMotorPosition; // Anzufahrende Ziel-Schrittzahl des Stellmotors (Soll-Wert)
   uint32_t lastGearChangeTime;
 
   MotorState currentMotorState;
@@ -104,27 +92,11 @@ struct ErgometerData
 };
 
 // ==============================================================================
-// 5. DIAGNOSE & VISUALISIERUNG: TFT Onboard-Display
-// ==============================================================================
-struct DisplayData
-{
-  // Speicher für Labels, z.B. "RPM" (Max 5 Zeichen + Nullterminator)
-  char displayLabels[MATRIX_ROWS][MATRIX_COLS][6];
-
-  // Speicher für Ganzzahlen-Werte, die den Labels zugeordnet sind
-  uint32_t displayValues[MATRIX_ROWS][MATRIX_COLS];
-
-  // Der fertige, formatierte String, den das Display zeichnet
-  char displayMatrix[MATRIX_ROWS][MATRIX_COLS][COL_CHAR_LIMIT + 1];
-};
-
-// ==============================================================================
 // INLINE-DEFINITIONEN (Echte Definitionen direkt im Header!)
 // ==============================================================================
-inline FTMSServiceData ftmsData;
+inline WebSimData webData;
 inline PulsGurtData pulsGurtData;
 inline GPIOHardwareData gpioData;
 inline ErgometerData systemData;
-inline DisplayData displayData;
 
 #endif

@@ -6,6 +6,7 @@
 
 WebServer server(80);
 
+// clang-format off
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html lang="de">
@@ -226,6 +227,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 </body>
 </html>
 )rawliteral";
+// clang-format on
+
 
 // Virtueller Stellmotor & Referenzschalter (wird alle 10ms in main_prg aufgerufen)
 void simulateMotorHardware()
@@ -314,23 +317,12 @@ void handleMatrixData()
   snprintf(buf, sizeof(buf), "%lu %%", pulsGurtData.batteryPercent);
   addItem(col1, "PulsBat", buf);
 
-  if (ftmsData.btClientConnected || webSimActive)
-    snprintf(buf, sizeof(buf), "%.1f %%", ftmsData.targetSlope);
+    if (webData.simActive)
+    snprintf(buf, sizeof(buf), "Aktiv (%.1f %%)", webData.targetSlope);
   else
-    snprintf(buf, sizeof(buf), "Disc (%.1f %%)", ftmsData.targetSlope);
+    snprintf(buf, sizeof(buf), "Inaktiv (%.1f %%)", webData.targetSlope);
   addItem(col1, "Steigung", buf);
 
-  if (ftmsData.btClientConnected)
-    snprintf(buf, sizeof(buf), "%.1f m/s", ftmsData.windSpeed);
-  else
-    snprintf(buf, sizeof(buf), "Disc (%.1f m/s)", ftmsData.windSpeed);
-  addItem(col1, "WindSpeed", buf);
-
-  if (ftmsData.btClientConnected)
-    snprintf(buf, sizeof(buf), "%.4f crr", ftmsData.crr);
-  else
-    snprintf(buf, sizeof(buf), "Disc (%.4f crr)", ftmsData.crr);
-  addItem(col1, "Ground (crr)", buf);
 
   snprintf(buf, sizeof(buf), "%s", gpioData.cadenceRawPulse ? "HIGH (1)" : "LOW (0)");
   addItem(col1, "Kadenz Pin", buf);
@@ -379,20 +371,12 @@ server.send(200, "application/json", "{\"col1\":" + col1 + ",\"col2\":" + col2 +
 }
 void handleSimUpdate()
 {
-if (server.hasArg("active")) webSimActive = (server.arg("active").toInt() == 1);
-if (server.hasArg("rpm")) webSimCadence = server.arg("rpm").toInt();
-if (server.hasArg("slope")) webSimSlope = server.arg("slope").toFloat();
-if (webSimActive)
-{
-rxTargetSlope = webSimSlope;
-rxControlMode = 1;
+  if (server.hasArg("active")) webSimActive = (server.arg("active").toInt() == 1);
+  if (server.hasArg("rpm")) webSimCadence = server.arg("rpm").toInt();
+  if (server.hasArg("slope")) webSimSlope = server.arg("slope").toFloat();
+  server.send(200, "text/plain", "OK");
 }
-else
-{
-rxControlMode = 0;
-}
-server.send(200, "text/plain", "OK");
-}
+
 void handleAction()
 {
 if (!server.hasArg("cmd"))
@@ -421,9 +405,10 @@ if (systemData.currentGear > 1)
 {
 systemData.currentGear--;
 }
-}
 server.send(200, "text/plain", "OK");
 }
+}
+
 void WebDashboard_init()
 {
 if (WiFi.status() != WL_CONNECTED)

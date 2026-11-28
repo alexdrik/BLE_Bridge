@@ -7,18 +7,18 @@ void calcCtrlMode()
 {
   uint32_t nowMs = millis();
 
-  // --- FALL A: App (Kinomap) ist aktiv verbunden ---
-  if (ftmsData.btClientConnected)
+  // Solange Homing aktiv ist, Modus nicht überschreiben
+  if (systemData.controlMode == OpMode::HOMING)
     {
-      if (rxControlMode == 1)
-        {
-          systemData.controlMode = OpMode::SIMU;
-        }
-      else
-        {
-          systemData.controlMode = OpMode::MANUAL;
-        }
+      return;
     }
+    
+  // --- FALL A: Web-Strecken-Simulation (Handy) ist aktiv ---
+  if (webData.simActive)
+    {
+      systemData.controlMode = OpMode::SIMU;
+    }
+
   // --- FALL B: Pulsgurt ist gekoppelt -> Puls-Training ---
   else if (pulsGurtData.hrSensorConnected)
     {
@@ -105,7 +105,7 @@ void calcGear()
 
       if (systemData.controlMode == OpMode::SIMU)
         {
-          float slope_decimal = ftmsData.targetSlope / 100.0f;
+          float slope_decimal = webData.targetSlope / 100.0f;
 
           float p_gravity =
               TOTAL_SYSTEM_WEIGHT_KG * GRAVITY_G * slope_decimal * v_ms;
@@ -152,8 +152,7 @@ void calcMotorPos()
 // Stufe 24 (680 Schritte) entspricht.
 {
   float normalizedTorque = systemData.targetTorqueNm / 80.0f;
-  int32_t targetLevel =
-      (int32_t)round(normalizedTorque * (float)(MOTOR_POS_COUNT - 1)) + 1;
+  int32_t targetLevel = (int32_t)round(normalizedTorque * (float)(MOTOR_POS_COUNT - 1));
 
   if (targetLevel < 1)
     targetLevel = 1;

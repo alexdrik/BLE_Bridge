@@ -13,10 +13,22 @@ Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore* |
 Get-Content Gesamter_Code.txt | Set-Clipboard 
 
 todo:
-Code umbauen auf: "float calculatePower(float slope, float speed, float
-weight);" Spaghetti-Code entflechten und Datenfluß sauberer darstellen Debugging
-über Display definieren und ausgeben serial.print durch WLAN.print austauschen
+Code umbauen auf: "float calculatePower(float slope, float speed, float weight);" 
+Spaghetti-Code entflechten und Datenfluß sauberer darstellen 
+Debugging über WLAN Hotspot definieren und ausgeben 
+serial.print durch WLAN.print austauschen 
 Aufrufhierarchie mit Doxygen ausprobieren
+
+Step0: Hardware und Software zusammenstellen
+Step1: ESP mit ET6 zusammenbringen, GPIOS einlesen und per WLAN anzeigen
+Step2: ET6-Display und Funktionen mit ESP nachbilden und abgleichen
+Step3: Bluetooth-Pulsgurt einlesen und Puls-Modi von ET6 nachbilden
+Step4: WLAN Hotspot aufmachen und Steigung einlesen und verarbeiten
+Step5: WebSite hosten, die Video im Handy lädt und gemäß Fahrradgeschwindigkeit anspielt
+
+erledigt:
+Display auskommentieren, da defekt
+
 
  * ==============================================================================
  *                         PROGRAMMAUFRUF-HIERARCHIE
@@ -56,8 +68,8 @@ Aufrufhierarchie mit Doxygen ausprobieren
 void setup()
 {
   ESP_init();
-  Display_init();
   WLAN_init();
+  // DisplayInit();
   WebDashboard_init();
   Bluetooth_init();
 
