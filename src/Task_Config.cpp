@@ -9,7 +9,7 @@ void wirelessConnectivityLoop(void *pvParameters);
 void handleHeartRateConnection();
 
 /*
-Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore* | ForEach-Object {Write-Output "==============================================================================`nFILE:$($_.FullName)`n==============================================================================`n"; Get-Content $_.FullName; Write-Output "`n`n" } | Out-File -FilePath "Gesamter_Code.txt" -Encoding utf8 
+Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore*, .pio*, secrets.h | ForEach-Object {Write-Output "==============================================================================`nFILE:$($_.FullName)`n==============================================================================`n"; Get-Content $_.FullName; Write-Output "`n`n" } | Out-File -FilePath "Gesamter_Code.txt" -Encoding utf8 
 Get-Content Gesamter_Code.txt | Set-Clipboard 
 
 todo:
@@ -17,7 +17,6 @@ simulationsmodus für DC-Motor einbauen
 Code umbauen auf: "float calculatePower(float slope, float speed, float weight);" 
 Spaghetti-Code entflechten und Datenfluß sauberer darstellen 
 Debugging über WLAN Hotspot definieren und ausgeben 
-serial.print durch WLAN.print austauschen 
 Aufrufhierarchie mit Doxygen ausprobieren
 
 Step0: Hardware und Software zusammenstellen
@@ -29,7 +28,7 @@ Step5: WebSite hosten, die Video im Handy lädt und gemäß Fahrradgeschwindigke
 
 erledigt:
 Display auskommentieren, da defekt
-
+serial.print durch WEB_LOG austauschen 
 
  * ==============================================================================
  *                         PROGRAMMAUFRUF-HIERARCHIE
@@ -88,8 +87,7 @@ void loop() { vTaskDelay(pdMS_TO_TICKS(1000)); }
 // Task 1: Läuft auf Core 1 (Reiner Echtzeit-Ergometer-Kram)
 void ErgometerLoop(void *pvParameters)
 {
-  Serial.print("Ergometer-Task gestartet auf Core: ");
-  Serial.println(xPortGetCoreID());
+  WEB_LOG("Ergometer-Task gestartet auf Core: %d",xPortGetCoreID());
   for (;;)
     {
       main_prg();
@@ -100,8 +98,7 @@ void ErgometerLoop(void *pvParameters)
 // Task 2: Läuft im Hintergrund auf Core 0 (WLAN OTA & BLE Pulsgurt)
 void wirelessConnectivityLoop(void *pvParameters)
 {
-  Serial.print("Wireless-Task gestartet auf Core: ");
-  Serial.println(xPortGetCoreID());
+  WEB_LOG("Wireless-Task gestartet auf Core: %d", xPortGetCoreID());
   for (;;)
     {
       handleWlanOTA();             // Lauscht auf Core 0 nach OTA-Updates

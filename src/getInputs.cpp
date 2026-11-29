@@ -80,14 +80,8 @@ void IRAM_ATTR encoderISR()
     }
   isrLastEncoderTime = now;
 
-  // 4. Referenzschalter (GPIO 12) prüfen (Low-aktiv: LOW = Referenz erreicht -> Position = 0)
-  if (digitalRead(REFERENCE_PIN) == LOW)
-    {
-      isrEncoderCount = 0;
-      return;
-    }
 
-  // 5. Zählrichtung live am Pin auslesen (MOTOR_DRIVE_NEG_PIN LOW = rückwärts)
+  // 4. Zählrichtung live am Pin auslesen (MOTOR_DRIVE_NEG_PIN LOW = rückwärts)
   if (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW)
     {
       isrEncoderCount = isrEncoderCount - 1;
@@ -100,8 +94,18 @@ void IRAM_ATTR encoderISR()
 
 // ==============================================================================
 // Interrupt-Routine für den Referenz-Endschalter (Nullpunkt Stellmotor bei FALLING -> LOW)
+volatile uint32_t isrLastRefTime = 0;
+
 void IRAM_ATTR referenceISR()
 {
+  uint32_t now = micros();
+  // 20 ms Entprellung gegen Schalterprellen
+  if (now - isrLastRefTime < 20000)
+    {
+      return;
+    }
+  isrLastRefTime = now;
+  
   // Nur nullen, wenn die Encoder-Versorgung (GPIO 13) eingeschaltet (LOW) ist
   if (digitalRead(SUPPLY_ENCODER_PIN) == LOW)
     {
@@ -115,8 +119,6 @@ void getGPIOInputs()
   uint32_t nowMs = millis();
   uint32_t nowMicros = micros();
 
-  // --- 1. PHYSALISCHE LIVE-ZUSTÄNDE DER HARDWARE EINLESEN ---
-  // Reed-Sensor, Inkrementalgeber und Endschalter direkt von den Pins abfragen
 // --- 1. PHYSIKALISCHE LIVE-ZUSTÄNDE DER HARDWARE EINLESEN ---
   gpioData.motorDriveNegActive = (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW);
   gpioData.cadenceRawPulse = (digitalRead(KADENCE_PIN) == LOW);
@@ -132,13 +134,7 @@ void getGPIOInputs()
   gpioData.reserve13Active = currentEncoderPowered;
 
   // Referenzschalter (GPIO 12) nur als aktiv werten, wenn Encoder-Versorgung (GPIO 13) an ist
-  bool refSwitchActive = currentEncoderPowered && (digitalRead(REFERENCE_PIN) == LOW);
-  gpioData.referenceSwitchPressed = refSwitchActive;
-
-  if (refSwitchActive)
-    {
-      isrEncoderCount = 0;
-    }
+  gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == LOW);
     
   // --- 2. KADENZ BERECHNEN ---
   if (nowMicros - isrLastCadenceTime > 3000000)
@@ -165,7 +161,7 @@ void getGPIOInputs()
           if (systemData.currentGear < GEAR_COUNT)
             {
               systemData.currentGear++;
-              Serial.printf("-> Hochschalten! Neuer Gang: %lu\n",
+              WEB_LOG("-> Hochschalten! Neuer Gang: %lu\n",
                             systemData.currentGear);
               gpioData.lastGearChangeTime = nowMs;
             }
@@ -175,7 +171,7 @@ void getGPIOInputs()
           if (systemData.currentGear > 1)
             {
               systemData.currentGear--;
-              Serial.printf("-> Runterschalten! Neuer Gang: %lu\n",
+              WEB_LOG("-> Runterschalten! Neuer Gang: %lu\n",
                             systemData.currentGear);
               gpioData.lastGearChangeTime = nowMs;
             }

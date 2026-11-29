@@ -1,6 +1,8 @@
 #ifndef MODULES_H
 #define MODULES_H
 
+#define WEB_LOG(...) webLog(__VA_ARGS__)
+
 #include "system_data.h"
 #include <stdint.h>
 
@@ -51,6 +53,7 @@ void calcMotorPos();
 void setGPIOOutputs();
 
 // 5. Diagnose & Display
+void webLog(const char *format, ...);
 //void showDiagOnboardDisplay();
 //void showDisplayDiag();
 

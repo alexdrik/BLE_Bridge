@@ -41,7 +41,7 @@ void calcCtrlMode()
                   if (systemData.currentGear < GEAR_COUNT)
                     {
                       systemData.currentGear++;
-                      Serial.printf("[CARDIO] Puls stabil niedrig (%lu bpm). "
+                      WEB_LOG("[CARDIO] Puls stabil niedrig (%lu bpm). "
                                     "Schalte HOCH -> Gang %lu\n",
                                     stableHR, systemData.currentGear);
                     }
@@ -52,7 +52,7 @@ void calcCtrlMode()
                   if (systemData.currentGear > 1)
                     {
                       systemData.currentGear--;
-                      Serial.printf("[CARDIO] Puls stabil hoch (%lu bpm). "
+                      WEB_LOG("[CARDIO] Puls stabil hoch (%lu bpm). "
                                     "Schalte RUNTER -> Gang %lu\n",
                                     stableHR, systemData.currentGear);
                     }

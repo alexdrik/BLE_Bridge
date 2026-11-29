@@ -1,10 +1,12 @@
 #include "config.h"
 #include "modules.h"
+#include <ESPmDNS.h>
 #include "secrets.h"
 #include "system_data.h"
 #include <ArduinoOTA.h>
 #include <NimBLEDevice.h>
 #include <WiFi.h>
+#include <Preferences.h>
 
 static NimBLEUUID hrServiceUUID("180D");
 static NimBLEUUID hrCharUUID("2A37");
@@ -64,7 +66,7 @@ class MyScanCallbacks : public NimBLEScanCallbacks
         myDevice = *advertisedDevice;
         hasDevice = true;
         doConnect = true;
-        Serial.println("-> Pulsgurt in Reichweite gefunden!");
+        WEB_LOG("-> Pulsgurt in Reichweite gefunden!");
       }
   }
 };
@@ -77,7 +79,7 @@ bool connectToHeartRateSensor()
       return false;
     }
 
-  Serial.println("-> Verbinde mit Pulsgurt (NimBLE 2.x)...");
+  WEB_LOG("-> Verbinde mit Pulsgurt (NimBLE 2.x)...");
 
   if (pClient == nullptr)
     {
@@ -101,7 +103,7 @@ bool connectToHeartRateSensor()
           if (pRemoteCharacteristic->subscribe(true, hrNotifyCallback))
             {
               rxHrConnected = true;
-              Serial.println("-> Puls-Kanal erfolgreich abonniert.");
+              WEB_LOG("-> Puls-Kanal erfolgreich abonniert.");
             }
         }
     }
@@ -118,7 +120,7 @@ bool connectToHeartRateSensor()
           if (val.length() > 0)
             {
               rxHrBattery = (uint8_t)val[0];
-              Serial.printf("-> Pulsgurt-Batterie: %ld %%\n", rxHrBattery);
+              WEB_LOG("-> Pulsgurt-Batterie: %ld %%\n", rxHrBattery);
             }
         }
     }
@@ -133,11 +135,11 @@ void handleHeartRateConnection()
     {
       if (connectToHeartRateSensor())
         {
-          Serial.println("-> Pulsgurt erfolgreich gekoppelt!");
+          WEB_LOG("-> Pulsgurt erfolgreich gekoppelt!");
         }
       else
         {
-          Serial.println(
+          WEB_LOG(
               "-> Verbindungsaufbau fehlgeschlagen. Starte neuen Suchlauf...");
           NimBLEDevice::getScan()->start(5000, false); // 5000 ms
         }
@@ -149,7 +151,7 @@ void handleHeartRateConnection()
     {
       rxHrConnected = false;
       rxHeartRate = 0;
-      Serial.println("-> Verbindung zum Pulsgurt verloren. Suche erneut...");
+      WEB_LOG("-> Verbindung zum Pulsgurt verloren. Suche erneut...");
       NimBLEDevice::getScan()->start(5000, false); // 5000 ms
     }
 }
@@ -162,14 +164,14 @@ void initHeartRateScan()
   pBLEScan->setWindow(449);
   pBLEScan->setActiveScan(true);
   pBLEScan->start(5000, false); // 5000 ms
-  Serial.println("-> NimBLE 2.x Suchlauf nach Pulsgurt gestartet...");
+  WEB_LOG("-> NimBLE 2.x Suchlauf nach Pulsgurt gestartet...");
 }
 
 void ESP_init()
 {
-  Serial.begin(115200);
-  delay(1500); // Wartet auf USB-CDC-Verbindung unter Windows
-  Serial.println("=== BOOT START ===");
+  //Serial.begin(115200);
+  //delay(1500); // Wartet auf USB-CDC-Verbindung unter Windows
+  WEB_LOG("=== BOOT START ===");
   
   // Defektes Onboard-Display hart ausschalten (Ausgänge auf 0 setzen)
   pinMode(PIN_POWER_ON, OUTPUT);
@@ -239,55 +241,89 @@ attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, FALLING);
   gpioData.targetMotorPosition = 0;
 
   
-  Serial.println("-> [1] ESP32-Basis & Interrupt-GPIOs erfolgreich konfiguriert.");
+  WEB_LOG("-> [1] ESP32-Basis & Interrupt-GPIOs erfolgreich konfiguriert.");
 }
 
 void WLAN_init()
 {
-  Serial.println("--- Starte eigenen WLAN-Hotspot (AP) ---");
-  WiFi.mode(WIFI_AP);
+  Preferences prefs;
+  prefs.begin("wifi_cfg", true); // Nur lesend öffnen
+  String savedSSID = prefs.getString("ssid", "");
+  String savedPASS = prefs.getString("pass", "");
+  prefs.end();
 
-  // WLAN-Name: "DIY-Smartbike", Passwort: mindestens 8 Zeichen (z. B. "smartbike123")
-  bool apStarted = WiFi.softAP("DIY-Smartbike", "smartbike123");
-
-  if (apStarted)
+  if (savedSSID.length() == 0)
     {
-      Serial.println("-> Hotspot 'DIY-Smartbike' erfolgreich gestartet!");
-      Serial.print("-> Dashboard erreichbar unter: http://");
-      Serial.println(WiFi.softAPIP()); // Standard: 192.168.4.1
+      WEB_LOG("-> Keine WLAN-Daten im Flash! Starte Backup-Hotspot...");
+      WiFi.mode(WIFI_AP);
+      WiFi.setSleep(false);
+      WiFi.softAP("DIY-Smartbike", "smartbike123", 6, 0, 4);
+      WiFi.setTxPower(WIFI_POWER_15dBm);
+      WEB_LOG("-> Hotspot IP: http://%s", WiFi.softAPIP().toString().c_str());
+      return;
+    }
+    
+  Serial.println("--- Verbinde mit Heim-WLAN ---");
+  WiFi.disconnect(true);
+  delay(100);
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false); // Energiesparmodus aus -> stabilere & schnellere Verbindung
+  WiFi.setHostname("smartbike");
+  WiFi.begin(savedSSID.c_str(), savedPASS.c_str());
 
-      // Kabellose Updates (OTA) funktionieren auch direkt über den Hotspot
-      ArduinoOTA.setHostname("esp32-ergometer");
-      ArduinoOTA.setPassword("ergometer123");
+  // Maximal 10 Sekunden (20 x 500ms) auf Router-Verbindung warten
+  int retries = 0;
+  while (WiFi.status() != WL_CONNECTED && retries < 20)
+    {
+      delay(500);
+      Serial.print(".");
+      retries++;
+    }
+  Serial.println();
 
-      ArduinoOTA.onStart(
-          []() { Serial.println("Start des kabellosen Updates..."); });
+  if (WiFi.status() == WL_CONNECTED)
+    {
+      WiFi.setTxPower(WIFI_POWER_15dBm); // Verhindert Übersteuern beim ESP32-S3
+      WEB_LOG("-> Heim-WLAN verbunden: %s", ssid);
+      WEB_LOG("-> Dashboard IP: http://%s", WiFi.localIP().toString().c_str());
 
-      ArduinoOTA.onEnd([]() {
-        Serial.println("\nUpdate erfolgreich beendet! ESP32 startet neu...");
-      });
-
-      ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
-        Serial.printf("Fortschritt: %u%%\r", (progress / (total / 100)));
-      });
-
-      ArduinoOTA.onError(
-          [](ota_error_t error) { Serial.printf("Fehler [%u]: ", error); });
-
-      ArduinoOTA.begin();
-      Serial.println("-> OTA-Funk-Updates über Hotspot bereit!");
+      if (MDNS.begin("smartbike"))
+        {
+          MDNS.addService("http", "tcp", 80);
+          WEB_LOG("-> Direktaufruf: http://smartbike.local");
+        }
     }
   else
     {
-      Serial.println("-> Fehler beim Starten des Hotspots!");
+      // Fallback: Falls Heim-WLAN nicht erreichbar ist, öffne Backup-Hotspot
+      WEB_LOG("-> Heim-WLAN fehlgeschlagen! Starte Backup-Hotspot...");
+      WiFi.mode(WIFI_AP);
+      WiFi.setSleep(false);
+      WiFi.softAP("DIY-Smartbike", "smartbike123", 6, 0, 4);
+      WiFi.setTxPower(WIFI_POWER_15dBm);
+      WEB_LOG("-> Hotspot IP: http://%s", WiFi.softAPIP().toString().c_str());
     }
+
+  // Kabellose Updates (OTA) aktivieren
+  ArduinoOTA.setHostname("smartbike");
+  ArduinoOTA.setPassword("ergometer123");
+
+  ArduinoOTA.onStart([]() { Serial.println("Start des OTA-Updates..."); });
+  ArduinoOTA.onEnd([]() { Serial.println("\nOTA-Update fertig! Neustart..."); });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    Serial.printf("Fortschritt: %u%%\r", (progress / (total / 100)));
+  });
+  ArduinoOTA.onError([](ota_error_t error) { Serial.printf("OTA-Fehler [%u]\n", error); });
+
+  ArduinoOTA.begin();
+  WEB_LOG("-> OTA-Updates bereit!");
 }
 
 void Bluetooth_init()
 {
   NimBLEDevice::init("DIY-Smartbike");
   initHeartRateScan();
-  Serial.println("-> NimBLE Client aktiv auf Core 0.");
+  WEB_LOG("-> NimBLE Client aktiv auf Core 0.");
 }
 
 void handleWlanOTA()

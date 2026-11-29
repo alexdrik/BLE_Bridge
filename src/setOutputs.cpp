@@ -120,7 +120,7 @@ void setGPIOOutputs()
             {
               systemData.controlMode = OpMode::MANUAL;
               systemData.currentGear = 4;
-              Serial.println("-> Homing erfolgreich abgeschlossen!");
+              WEB_LOG("-> Homing erfolgreich abgeschlossen!");
             }
         }
       return;
@@ -146,7 +146,7 @@ void setGPIOOutputs()
               // Jetzt schalten wir den Zustand wieder frei, damit der Motor
               // regulär und spielfrei von hinten (in positive Richtung)
               // anfahren kann.
-              Serial.println("[MOTOR] Rückwärts-Überlauf beendet. Fahre jetzt "
+              WEB_LOG("[MOTOR] Rückwärts-Überlauf beendet. Fahre jetzt "
                              "spielfrei vorwärts an.");
             }
         }
@@ -173,7 +173,7 @@ void setGPIOOutputs()
       // Bewegung ab
       gpioData.currentMotorState = MotorState::BACKLASH;
       driveMotorPWM(false, true);
-      Serial.printf("[MOTOR] Getriebespiel-Zustand aktiv! Fahre überlaufend "
+      WEB_LOG("[MOTOR] Getriebespiel-Zustand aktiv! Fahre überlaufend "
                     "zurück auf: %lu\n",
                     backlashTargetPos);
     }
