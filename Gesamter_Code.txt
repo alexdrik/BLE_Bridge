@@ -1,11 +1,10 @@
 ﻿==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\config.h
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\config.h
 ==============================================================================
 
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#include <BLEDevice.h>
 #include <cstdint>
 
 /*
@@ -13,7 +12,7 @@ lila Ader           -> +11.5V Spannungsversorgung
 dunkelblaue Ader    -> Motor negativ (GPIO 2 Ã¼ber DRV8833 Out1)
 gruene Ader          -> Motor positiv (GPIO 1 Ã¼ber DRV8833 Out2)
 gelbe Ader          -> Inkrementalgeber (GPIO 11)
-orange Ader         -> ???
+orange Ader         -> Spannungsversorgung Inkrementalgeber (GPIO 13)
 rote Ader           -> Referenzzschalter INkrementalgeber
 braune Ader         -> Ground Spannungsversorgung
 schwarze Ader       -> Reed-Schalter fÃ¼r Kadenzmessung
@@ -22,11 +21,11 @@ schwarze Ader       -> Reed-Schalter fÃ¼r Kadenzmessung
 // GPIO Pins left
 #define MOTOR_POS_PIN 1    // (ADC1 CH0) Output-Pin fuer Motorrichtung positiv
 #define MOTOR_NEG_PIN 2    // (ADC1 CH1) Output-Pin fuer Motorrichtung negativ
-#define RESERVE_PIN_3 3    // (ADC1 CH2)
-#define KADENCE_PIN 10     // (SPI2 CS)  Input-Pin fuer Kadenz-Messung
-#define INKREMENTAL_PIN 11 // (SPI2 D)   Input-Pin fuer Inkrementalgeber-Messung
-#define REFERENCE_PIN 12   // (SPI2 CLK) Input-Pin fue Inkrementalgeber-Referenz
-#define RESERVE_PIN_13 13  // (SPI2 Q)
+#define MOTOR_DRIVE_NEG_PIN 3// (ADC1 CH2) Input-Pin: Motor faehrt negativ (ET6/DRV)
+#define INKREMENTAL_PIN 10 // (SPI2 D)   Input-Pin fuer Inkrementalgeber-Messung
+#define KADENCE_PIN 11     // (SPI2 CS)  Input-Pin fuer Kadenz-Messung
+#define REFERENCE_PIN 13   // (SPI2 CLK) Input-Pin fuer Inkrementalgeber-Referenz
+#define SUPPLY_ENCODER_PIN 12  // (SPI2 Q)   Input/Output-Pin: Versorgung Inkrementalgeber
 
 // GPIO Pins right
 #define PIN_UART_TX 43    // (UART2 Tx)
@@ -41,25 +40,19 @@ schwarze Ader       -> Reed-Schalter fÃ¼r Kadenzmessung
 #define MENU_EDIT 14  // (Button)   Input-Pin fuer MenÃ¼-Bedienung
 
 // T-Display-S3 Onboard-Display Konfiguration
-#define PIN_POWER_ON                                                           \
-  15 // (Display)  Schaltet die Stromversorgung des Displays ein
+#define PIN_POWER_ON 15 // (Display)  Schaltet die Stromversorgung des Displays ein
 #define PIN_LCD_BL 38 // Hintergrundbeleuchtung (Backlight)
 
 // System-Konstanten
 #define DEBOUNCE_DELAY 150 // Entprellzeit in ms
-#define DIAG_INTERVAL 1000 // Diagnose-Intervall in ms
 
 // Physikalische Konstanten fÃ¼r die Fahrrad-Simulation
 const float GRAVITY_G = 9.81f; // Erdbeschleunigung in m/s^2
-const float CR_ROLL_RESIST =
-    0.004f; // Rollwiderstandsbeiwert (guter Rennradreifen)
-const float CW_AERO =
-    0.32f; // Luftwiderstandsbeiwert * StirnflÃ¤che (Aero-Faktor)
+const float CR_ROLL_RESIST = 0.004f; // Rollwiderstandsbeiwert (guter Rennradreifen)
+const float CW_AERO = 0.32f; // Luftwiderstandsbeiwert * StirnflÃ¤che (Aero-Faktor)
 
-// Gesamtgewicht von Fahrer und Fahrrad (in kg fÃ¼r die Leistungsberechnung am
-// Berg)
-const float TOTAL_SYSTEM_WEIGHT_KG =
-    120.0f;                           // z.B. 105kg Fahrer + 15kg Ergometer
+// Gesamtgewicht von Fahrer und Fahrrad (in kg fÃ¼r die Leistungsberechnung am Berg)
+const float TOTAL_SYSTEM_WEIGHT_KG = 120.0f; // z.B. 105kg Fahrer + 15kg Ergometer
 const int32_t CARDIO_TARGET_HR = 130; // Soll-Puls: 130 bpm
 
 // Radumfang-Konfiguration (in Millimetern fÃ¼r die prÃ¤zise Berechnung)
@@ -149,181 +142,13 @@ const int8_t PWM_RES_BITS = 8;
 const int8_t CH_MOTOR_POS = 0; // PWM Kanal 0
 const int8_t CH_MOTOR_NEG = 1; // PWM Kanal 1
 
-const uint32_t REGULATOR_INTERVAL_MS =
-    10000; // Regel-Intervall: 10 Sekunden (10000 ms)
+const uint32_t REGULATOR_INTERVAL_MS = 10000; // Regel-Intervall: 10 Sekunden (10000 ms)
 #endif
 
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\diag_display.cpp
-==============================================================================
-
-#include "config.h"
-#include "modules.h"
-#include "system_data.h"
-//#include <TFT_eSPI.h>
-
-#define LGFX_USE_V1
-#include <LovyanGFX.hpp>
-//#include <LGFX_AUTODETECT.hpp>
-
-class LGFX : public lgfx::LGFX_Device
-{
-  lgfx::Panel_ST7789 _panel_instance;
-  lgfx::Bus_Parallel8 _bus_instance;
-  lgfx::Light_PWM _light_instance;
-
-public:
-  LGFX(void)
-  {
-    {
-      auto cfg = _bus_instance.config();
-      cfg.freq_write = 16000000;
-      cfg.pin_wr = 8;
-      cfg.pin_rd = 9;
-      cfg.pin_rs = 7; // DC
-      cfg.pin_d0 = 39;
-      cfg.pin_d1 = 40;
-      cfg.pin_d2 = 41;
-      cfg.pin_d3 = 42;
-      cfg.pin_d4 = 45;
-      cfg.pin_d5 = 46;
-      cfg.pin_d6 = 47;
-      cfg.pin_d7 = 48;
-      _bus_instance.config(cfg);
-      _panel_instance.setBus(&_bus_instance);
-    }
-
-    {
-      auto cfg = _panel_instance.config();
-      cfg.pin_cs = 6;
-      cfg.pin_rst = 5;
-      cfg.pin_busy = -1;
-      cfg.panel_width = 170;
-      cfg.panel_height = 320;
-      cfg.offset_x = 35;
-      cfg.offset_y = 0;
-      cfg.offset_rotation = 0;
-      cfg.dummy_read_pixel = 8;
-      cfg.dummy_read_bits = 1;
-      cfg.readable = true;
-      cfg.invert = true;
-      cfg.rgb_order = false;
-      cfg.dlen_16bit = false;
-      _panel_instance.config(cfg);
-    }
-
-    {
-      auto cfg = _light_instance.config();
-      cfg.pin_bl = 38;
-      cfg.invert = false;
-      cfg.freq = 44100;
-      cfg.pwm_channel = 7;
-      _light_instance.config(cfg);
-      _panel_instance.setLight(&_light_instance);
-    }
-
-    setPanel(&_panel_instance);
-  }
-};
-
-LGFX tft;
-//TFT_eSPI tft = TFT_eSPI();
-
-const uint32_t COL_WIDTH_PX = 64;
-const uint32_t ROW_HEIGHT_PX = 8;
-
-// Super einfache, universelle Hilfsfunktion zum Beschreiben der Display-Matrix!
-void setField(int32_t row, int32_t col, const char *label, const char *valueText)
-{
-  if (row < MATRIX_ROWS && col < MATRIX_COLS)
-    {
-      // Baut das Feld direkt im Format "LABEL:WERT" (z.B. "RPM :  85") zusammen
-      snprintf(displayData.displayMatrix[row][col],
-               COL_CHAR_LIMIT + 1,
-               "%-4s:%5s",
-               label,
-               valueText);
-    }
-}
-
-void showDisplayDiag()
-{
-  static char lastMatrix[MATRIX_ROWS][MATRIX_COLS][COL_CHAR_LIMIT + 1] = {0};
-
-  tft.setTextSize(1);
-  tft.setTextColor(TFT_GREEN, TFT_BLACK);
-
-  for (int32_t r = 0; r < MATRIX_ROWS; r++)
-    {
-      for (int32_t c = 0; c < MATRIX_COLS; c++)
-        {
-          if (strcmp(displayData.displayMatrix[r][c], lastMatrix[r][c]) != 0)
-            {
-              uint32_t x = c * COL_WIDTH_PX;
-              uint32_t y = r * ROW_HEIGHT_PX;
-
-              tft.drawString(displayData.displayMatrix[r][c], x, y);
-
-              strncpy(lastMatrix[r][c], displayData.displayMatrix[r][c], COL_CHAR_LIMIT);
-              lastMatrix[r][c][COL_CHAR_LIMIT] = '\0';
-            }
-        }
-    }
-}
-
-void showDiagData()
-{
-  static uint32_t lastDiagTime = 0;
-  if (millis() - lastDiagTime > DIAG_INTERVAL)
-    {
-      lastDiagTime = millis();
-
-      // Puffer fÃ¼r die String-Umwandlung der Werte
-      char valBuf[6];
-
-      // --- REIHE 0 ---
-      itoa(static_cast<int>(systemData.controlMode), valBuf, 10);
-      setField(0, 0, "MODE", valBuf);
-
-      itoa(systemData.cadenceRPM, valBuf, 10);
-      setField(0, 1, "RPM", valBuf);
-
-      itoa(systemData.currentPowerWatt, valBuf, 10);
-      setField(0, 2, "WATT", valBuf);
-
-      itoa(gpioData.targetMotorPosition, valBuf, 10);
-      setField(0, 3, "MOT", valBuf);
-
-      itoa(millis() / 1000, valBuf, 10);
-      setField(0, 4, "UP", valBuf);
-
-      // --- REIHE 1 ---
-      itoa(systemData.currentGear, valBuf, 10);
-      setField(1, 0, "GEAR", valBuf);
-
-      itoa(systemData.heartRateBPM, valBuf, 10);
-      setField(1, 1, "PULS", valBuf);
-
-      // Kontinuierlicher Float-Wert mit genau einer Nachkommastelle formatieren! (z.B. "28.4")
-      dtostrf(systemData.speedKmH, 4, 1, valBuf);
-      setField(1, 2, "KMH", valBuf);
-
-      // Kontinuierlicher Float-Wert fÃ¼r die Steigung (z.B. "-1.5" oder "+5.5")
-      // Das '+' Zeichen erzwingt ein sichtbares Plus oder Minus
-      snprintf(valBuf, sizeof(valBuf), "%+4.1f", ftmsData.targetSlope);
-      setField(1, 3, "SLOP", valBuf);
-
-      // Trigger das flimmerfreie Zeichnen
-      showDisplayDiag();
-    }
-}
-
-
-
-==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\getInputs.cpp
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\getInputs.cpp
 ==============================================================================
 
 #include "config.h"
@@ -332,25 +157,13 @@ FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\getInputs.cpp
 #include <Arduino.h>
 
 // ==============================================================================
-void getFTMSInputs()
+void getWebInputs()
 {
-  // Threadsichere Zuweisung an die Hauptdatenstruktur von Core 1
-  ftmsData.btClientConnected = rxBtConnected;
-  ftmsData.targetSlope = rxTargetSlope;
-  ftmsData.targetPowerWatt = (int32_t)rxTargetPower;
-  ftmsData.rxControlMode = (OpMode)rxControlMode;
-  ftmsData.windSpeed = rxWindSpeed;
-  ftmsData.crr = rxCrr;
-  ftmsData.cw = rxCw;
+  webData.simActive = webSimActive;
+  webData.targetSlope = webSimSlope;
 }
 
 // ==============================================================================
-
-// Pulsgurt-Daten
-extern volatile int32_t rxHeartRate;
-extern volatile int32_t rxHrBattery;
-extern volatile bool rxHrConnected;
-
 void getPulsInputs()
 {
   // Da Core 0 den Puls-Filter live und synchron bei jedem BLE-Empfang
@@ -370,7 +183,7 @@ void getPulsInputs()
 
 // ==============================================================================
 // Volatile ISR-ZÃ¤hler bleiben lokal fÃ¼r die Core-to-Core-Unterbrechungen
-volatile uint32_t isrEncoderCount = 0;
+volatile int32_t isrEncoderCount = 0;
 volatile uint32_t isrLastCadenceTime = 0;
 volatile uint32_t isrCadenceDeltaUs = 0;
 volatile bool isrPedalDetected = false;
@@ -391,13 +204,62 @@ void IRAM_ATTR cadenceISR()
 
 // ==============================================================================
 // Interrupt-Routine fÃ¼r den Inkrementalgeber (Schritt-ZÃ¤hler Stellmotor)
-void IRAM_ATTR encoderISR() { isrEncoderCount = isrEncoderCount + 1; }
+volatile uint32_t isrLastEncoderTime = 0;
+volatile uint32_t isrEncoderPowerOnTime = 0;
+volatile bool isrEncoderPowered = false;
 
 // ==============================================================================
-// Interrupt-Routine fÃ¼r den Referenz-Endschalter (Nullpunkt Stellmotor)
+// Interrupt-Routine fÃ¼r den Inkrementalgeber (Schritt-ZÃ¤hler Stellmotor)
+void IRAM_ATTR encoderISR()
+{
+  uint32_t now = micros();
+
+  // 1. Encoder-Versorgung (GPIO 13) muss eingeschaltet sein (Low-aktiv: LOW = EIN)
+  if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
+    {
+      return; // Versorgung ist AUS -> StÃ¶rflanken ignorieren
+    }
+
+  // 2. Erste 10 ms nach dem Einschalten der Versorgung ignorieren (Einschalt-Flanke)
+  if (now - isrEncoderPowerOnTime < 10000)
+    {
+      return;
+    }
+
+  // 3. Normale Entprellung (8 ms)
+  if (now - isrLastEncoderTime < 8000)
+    {
+      return;
+    }
+  isrLastEncoderTime = now;
+
+  // 4. Referenzschalter (GPIO 12) prÃ¼fen (Low-aktiv: LOW = Referenz erreicht -> Position = 0)
+  if (digitalRead(REFERENCE_PIN) == LOW)
+    {
+      isrEncoderCount = 0;
+      return;
+    }
+
+  // 5. ZÃ¤hlrichtung live am Pin auslesen (MOTOR_DRIVE_NEG_PIN LOW = rÃ¼ckwÃ¤rts)
+  if (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW)
+    {
+      isrEncoderCount = isrEncoderCount - 1;
+    }
+  else
+    {
+      isrEncoderCount = isrEncoderCount + 1;
+    }
+}
+
+// ==============================================================================
+// Interrupt-Routine fÃ¼r den Referenz-Endschalter (Nullpunkt Stellmotor bei FALLING -> LOW)
 void IRAM_ATTR referenceISR()
 {
-  isrEncoderCount = 0; // Sofortige Kalibrierung der Motor-Ist-Position
+  // Nur nullen, wenn die Encoder-Versorgung (GPIO 13) eingeschaltet (LOW) ist
+  if (digitalRead(SUPPLY_ENCODER_PIN) == LOW)
+    {
+      isrEncoderCount = 0;
+    }
 }
 
 // ==============================================================================
@@ -408,9 +270,29 @@ void getGPIOInputs()
 
   // --- 1. PHYSALISCHE LIVE-ZUSTÃ„NDE DER HARDWARE EINLESEN ---
   // Reed-Sensor, Inkrementalgeber und Endschalter direkt von den Pins abfragen
+  gpioData.motorDriveNegActive = (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW);
   gpioData.cadenceRawPulse = (digitalRead(KADENCE_PIN) == LOW);
   gpioData.encoderRawPulse = (digitalRead(INKREMENTAL_PIN) == LOW);
-  gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == LOW);
+  gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == HIGH);
+  gpioData.reserve13Active = (digitalRead(SUPPLY_ENCODER_PIN) == LOW);
+
+// Beide Pins sind Low-aktiv (LOW = true / EIN, HIGH = false / AUS)
+  bool currentEncoderPowered = (digitalRead(SUPPLY_ENCODER_PIN) == LOW);
+  if (currentEncoderPowered && !isrEncoderPowered)
+    {
+      isrEncoderPowerOnTime = nowMicros; // Einschalt-Zeitpunkt merken
+    }
+  isrEncoderPowered = currentEncoderPowered;
+  gpioData.reserve13Active = currentEncoderPowered;
+
+  bool refSwitchActive = (digitalRead(REFERENCE_PIN) == LOW);
+  gpioData.referenceSwitchPressed = refSwitchActive;
+
+  // Referenzschalter nullt die Position nur, wenn die Encoder-Versorgung aktiv (LOW) ist
+  if (refSwitchActive && currentEncoderPowered)
+    {
+      isrEncoderCount = 0;
+    }
 
   // --- 2. KADENZ BERECHNEN ---
   if (nowMicros - isrLastCadenceTime > 3000000)
@@ -461,7 +343,7 @@ void getGPIOInputs()
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\init_sys.cpp
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\init_sys.cpp
 ==============================================================================
 
 #include "config.h"
@@ -469,100 +351,20 @@ FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\init_sys.cpp
 #include "secrets.h"
 #include "system_data.h"
 #include <ArduinoOTA.h>
-#include <BLE2902.h>
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
-// #include <TFT_eSPI.h>
+#include <NimBLEDevice.h>
 #include <WiFi.h>
 
-#define LGFX_USE_V1
-#include <LovyanGFX.hpp>
-//#include <LGFX_AUTODETECT.hpp>
+static NimBLEUUID hrServiceUUID("180D");
+static NimBLEUUID hrCharUUID("2A37");
+static NimBLEUUID batServiceUUID("180F");
+static NimBLEUUID batCharUUID("2A19");
 
-class LGFX : public lgfx::LGFX_Device
-{
-  lgfx::Panel_ST7789 _panel_instance;
-  lgfx::Bus_Parallel8 _bus_instance;
-  lgfx::Light_PWM _light_instance;
-
-public:
-  LGFX(void)
-  {
-    {
-      auto cfg = _bus_instance.config();
-      cfg.freq_write = 16000000;
-      cfg.pin_wr = 8;
-      cfg.pin_rd = 9;
-      cfg.pin_rs = 7; // DC
-      cfg.pin_d0 = 39;
-      cfg.pin_d1 = 40;
-      cfg.pin_d2 = 41;
-      cfg.pin_d3 = 42;
-      cfg.pin_d4 = 45;
-      cfg.pin_d5 = 46;
-      cfg.pin_d6 = 47;
-      cfg.pin_d7 = 48;
-      _bus_instance.config(cfg);
-      _panel_instance.setBus(&_bus_instance);
-    }
-
-    {
-      auto cfg = _panel_instance.config();
-      cfg.pin_cs = 6;
-      cfg.pin_rst = 5;
-      cfg.pin_busy = -1;
-      cfg.panel_width = 170;
-      cfg.panel_height = 320;
-      cfg.offset_x = 35;
-      cfg.offset_y = 0;
-      cfg.offset_rotation = 0;
-      cfg.dummy_read_pixel = 8;
-      cfg.dummy_read_bits = 1;
-      cfg.readable = true;
-      cfg.invert = true;
-      cfg.rgb_order = false;
-      cfg.dlen_16bit = false;
-      _panel_instance.config(cfg);
-    }
-
-    {
-      auto cfg = _light_instance.config();
-      cfg.pin_bl = 38;
-      cfg.invert = false;
-      cfg.freq = 44100;
-      cfg.pwm_channel = 7;
-      _light_instance.config(cfg);
-      _panel_instance.setLight(&_light_instance);
-    }
-
-    setPanel(&_panel_instance);
-  }
-};
-
-extern LGFX tft;
-//extern TFT_eSPI tft;
-
-
-// Physische Definition der globalen Bluetooth-Zeiger (nur hier!)
-BLEServer *pServer = nullptr;
-BLECharacteristic *pControlPointCharacteristic = nullptr;
-BLECharacteristic *pBikeDataCharacteristic = nullptr;
-
-
-static BLEUUID hrServiceUUID("0000180d-0000-1000-8000-00805f9b34fb");
-static BLEUUID hrCharUUID("00002a37-0000-1000-8000-00805f9b34fb");
-static BLEUUID batServiceUUID("0000180f-0000-1000-8000-00805f9b34fb");
-static BLEUUID batCharUUID("00002a19-0000-1000-8000-00805f9b34fb");
-static BLEUUID ftmsServiceUUID("00001826-0000-1000-8000-00805f9b34fb");
-static BLEUUID ftmsControlPointUUID("00002ad9-0000-1000-8000-00805f9b34fb");
-static BLEUUID ftmsBikeDataUUID("00002ad2-0000-1000-8000-00805f9b34fb");
-
-static BLEAdvertisedDevice *myDevice;
-static BLEClient *pClient = nullptr;
+static NimBLEAdvertisedDevice myDevice;
+static bool hasDevice = false;
+static NimBLEClient *pClient = nullptr;
 static bool doConnect = false;
 
-static void hrNotifyCallback(BLERemoteCharacteristic *pBLERemoteCharacteristic,
+static void hrNotifyCallback(NimBLERemoteCharacteristic *pBLERemoteCharacteristic,
                              uint8_t *pData, size_t length, bool isNotify)
 {
   if (length >= 2 && ((pData[0] & 0x01) == 0 || length >= 3))
@@ -582,23 +384,16 @@ static void hrNotifyCallback(BLERemoteCharacteristic *pBLERemoteCharacteristic,
       // --- DER REKURSIVE FILTER ---
       if (rawHeartRate > 0)
         {
-          // 1. Letzten (Ã¤ltesten) Wert an der Zeigerposition abziehen
           pulsGurtData.hrSum -= pulsGurtData.hrBuffer[pulsGurtData.bufferIndex];
-
-          // 2. Neuen Wert in den Puffer schreiben
           pulsGurtData.hrBuffer[pulsGurtData.bufferIndex] = rawHeartRate;
-
-          // 3. Neuen Wert auf die Summe aufaddieren
           pulsGurtData.hrSum += rawHeartRate;
 
-          // 4. Index fÃ¼r den nÃ¤chsten Wert verschieben (mit RingÃ¼berlauf)
           pulsGurtData.bufferIndex++;
           if (pulsGurtData.bufferIndex >= HR_BUFFER_SIZE)
             {
               pulsGurtData.bufferIndex = 0;
             }
 
-          // 5. Mittelwert berechnen und an Core 1 Ã¼bergeben
           pulsGurtData.heartRateBPM = rawHeartRate;
           pulsGurtData.heartRateAverage = pulsGurtData.hrSum / HR_BUFFER_SIZE;
           rxHeartRate = rawHeartRate;
@@ -606,61 +401,72 @@ static void hrNotifyCallback(BLERemoteCharacteristic *pBLERemoteCharacteristic,
     }
 }
 
-// Callback-Klasse fÃ¼r die GerÃ¤te-Suche (Scan)
-class MyAdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
+// Callback-Klasse fÃ¼r die NimBLE 2.x GerÃ¤tesuche
+class MyScanCallbacks : public NimBLEScanCallbacks
 {
-  void onResult(BLEAdvertisedDevice advertisedDevice)
+  void onResult(const NimBLEAdvertisedDevice *advertisedDevice) override
   {
-    if (advertisedDevice.haveServiceUUID() &&
-        advertisedDevice.isAdvertisingService(hrServiceUUID))
+    if (advertisedDevice->isAdvertisingService(hrServiceUUID))
       {
-        BLEDevice::getScan()->stop();
-        myDevice = new BLEAdvertisedDevice(advertisedDevice);
+        NimBLEDevice::getScan()->stop();
+        myDevice = *advertisedDevice;
+        hasDevice = true;
         doConnect = true;
         Serial.println("-> Pulsgurt in Reichweite gefunden!");
       }
   }
 };
 
-// Logik fÃ¼r den Verbindungsaufbau zum Pulsgurt
+// Verbindungsaufbau zum Pulsgurt via NimBLE 2.x
 bool connectToHeartRateSensor()
 {
-  Serial.println("-> Verbinde mit Pulsgurt...");
-  pClient = BLEDevice::createClient();
+  if (!hasDevice)
+    {
+      return false;
+    }
 
-  if (!pClient->connect(myDevice))
+  Serial.println("-> Verbinde mit Pulsgurt (NimBLE 2.x)...");
+
+  if (pClient == nullptr)
+    {
+      pClient = NimBLEDevice::createClient();
+    }
+
+  if (!pClient->connect(&myDevice))
     {
       return false;
     }
 
   // 1. Herzfrequenz-Dienst abonnieren
-  BLERemoteService *pRemoteService = pClient->getService(hrServiceUUID);
+  NimBLERemoteService *pRemoteService = pClient->getService(hrServiceUUID);
   if (pRemoteService != nullptr)
     {
-      BLERemoteCharacteristic *pRemoteCharacteristic =
+      NimBLERemoteCharacteristic *pRemoteCharacteristic =
           pRemoteService->getCharacteristic(hrCharUUID);
       if (pRemoteCharacteristic != nullptr &&
           pRemoteCharacteristic->canNotify())
         {
-          pRemoteCharacteristic->registerForNotify(hrNotifyCallback);
-          rxHrConnected = true;
-          Serial.println("-> Puls-Kanal erfolgreich abonniert.");
+          if (pRemoteCharacteristic->subscribe(true, hrNotifyCallback))
+            {
+              rxHrConnected = true;
+              Serial.println("-> Puls-Kanal erfolgreich abonniert.");
+            }
         }
     }
 
   // 2. Batterieladezustand auslesen
-  BLERemoteService *pBatService = pClient->getService(batServiceUUID);
+  NimBLERemoteService *pBatService = pClient->getService(batServiceUUID);
   if (pBatService != nullptr)
     {
-      BLERemoteCharacteristic *pBatCharacteristic =
+      NimBLERemoteCharacteristic *pBatCharacteristic =
           pBatService->getCharacteristic(batCharUUID);
       if (pBatCharacteristic != nullptr && pBatCharacteristic->canRead())
         {
-          String val = pBatCharacteristic->readValue();
+          std::string val = pBatCharacteristic->readValue();
           if (val.length() > 0)
             {
-              rxHrBattery = (int32_t)val[0];
-              Serial.printf("-> Pulsgurt-Batterie: %lu %%\n", rxHrBattery);
+              rxHrBattery = (uint8_t)val[0];
+              Serial.printf("-> Pulsgurt-Batterie: %ld %%\n", rxHrBattery);
             }
         }
     }
@@ -668,7 +474,7 @@ bool connectToHeartRateSensor()
   return rxHrConnected;
 }
 
-// Diese Funktion rufen wir in deinem WLAN/Bluetooth-Task auf Core 0 auf!
+// Wird zyklisch im Wireless-Task auf Core 0 aufgerufen
 void handleHeartRateConnection()
 {
   if (doConnect)
@@ -681,32 +487,30 @@ void handleHeartRateConnection()
         {
           Serial.println(
               "-> Verbindungsaufbau fehlgeschlagen. Starte neuen Suchlauf...");
-          BLEDevice::getScan()->start(5, false);
+          NimBLEDevice::getScan()->start(5000, false); // 5000 ms
         }
       doConnect = false;
     }
 
-  // Falls die Verbindung abbricht, automatisch den Status zurÃ¼cksetzen und neu
-  // suchen
+  // Automatischer Reconnect bei Verbindungsabbruch
   if (pClient != nullptr && !pClient->isConnected() && rxHrConnected)
     {
       rxHrConnected = false;
       rxHeartRate = 0;
       Serial.println("-> Verbindung zum Pulsgurt verloren. Suche erneut...");
-      BLEDevice::getScan()->start(5, false);
+      NimBLEDevice::getScan()->start(5000, false); // 5000 ms
     }
 }
 
-// Wird am Ende deines Bluetooth_init() in init_sys.cpp aufgerufen
 void initHeartRateScan()
 {
-  BLEScan *pBLEScan = BLEDevice::getScan();
-  pBLEScan->setAdvertisedDeviceCallbacks(new MyAdvertisedDeviceCallbacks());
+  NimBLEScan *pBLEScan = NimBLEDevice::getScan();
+  pBLEScan->setScanCallbacks(new MyScanCallbacks(), false);
   pBLEScan->setInterval(1349);
   pBLEScan->setWindow(449);
   pBLEScan->setActiveScan(true);
-  pBLEScan->start(5, false); // Suche fÃ¼r 5 Sekunden
-  Serial.println("-> BLE-Suchlauf nach Pulsgurt gestartet...");
+  pBLEScan->start(5000, false); // 5000 ms
+  Serial.println("-> NimBLE 2.x Suchlauf nach Pulsgurt gestartet...");
 }
 
 void ESP_init()
@@ -715,10 +519,18 @@ void ESP_init()
   delay(1500); // Wartet auf USB-CDC-Verbindung unter Windows
   Serial.println("=== BOOT START ===");
   
+  // Defektes Onboard-Display hart ausschalten (AusgÃ¤nge auf 0 setzen)
+  pinMode(PIN_POWER_ON, OUTPUT);
+  digitalWrite(PIN_POWER_ON, LOW);
+  pinMode(PIN_LCD_BL, OUTPUT);
+  digitalWrite(PIN_LCD_BL, LOW);
+
   // 1. GPIO Pins konfigurieren (Mit internen Pull-Ups)
+  pinMode(MOTOR_DRIVE_NEG_PIN, INPUT_PULLUP);
   pinMode(KADENCE_PIN, INPUT_PULLUP);
   pinMode(INKREMENTAL_PIN, INPUT_PULLUP);
   pinMode(REFERENCE_PIN, INPUT_PULLUP);
+  pinMode(SUPPLY_ENCODER_PIN, INPUT_PULLUP); // Im LISTEN-Modus zunÃ¤chst Eingang
 
   // Pins fÃ¼r Gangschaltung und MenÃ¼
   pinMode(GEAR_PLUS, INPUT_PULLUP);
@@ -729,24 +541,31 @@ void ESP_init()
   // DRV8833 PWM Pins an die Hardware-KanÃ¤le koppeln
   ledcAttach(MOTOR_POS_PIN, PWM_FREQ, PWM_RES_BITS);
   ledcAttach(MOTOR_NEG_PIN, PWM_FREQ, PWM_RES_BITS);
+  ledcWrite(MOTOR_POS_PIN, 0);
+  ledcWrite(MOTOR_NEG_PIN, 0);
 
   // 2. Hardware-Interrupts aktivieren
-  attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, RISING);
-  attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, RISING);
-  attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, RISING);
+  attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, FALLING);
+  attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
+attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, FALLING);
 
   // 3. Systemdaten-Modell initialisieren
   systemData.cadenceRPM = 0;
   systemData.heartRateBPM = 0;
-  systemData.controlMode = OpMode::HOMING;
-  
+  systemData.controlMode = OpMode::LISTEN;
+
+  gpioData.motorPosOutputActive = false;
+  gpioData.motorNegOutputActive = false;
+  gpioData.reserve13EverOn = false;
+  gpioData.reserve13EverOff = false;
+
   gpioData.pedalPulseDetected = false;
   systemData.currentGear = 4;
   systemData.speedKmH = 0.0f;
   systemData.currentPowerWatt = 0;
   
-  ftmsData.btClientConnected = false;
-  ftmsData.targetSlope = 0.0f;
+  webData.simActive = false;
+  webData.targetSlope = 0.0f;
 
   // --- 4. PULSGURT MIT 90 BPM INITIALISIEREN ---
   pulsGurtData.hrSensorConnected = false;
@@ -768,39 +587,26 @@ void ESP_init()
   gpioData.targetMotorPosition = 0;
 
   
-  Serial.println(
-      "-> [1] ESP32-Basis & Interrupt-GPIOs erfolgreich konfiguriert.");
+  Serial.println("-> [1] ESP32-Basis & Interrupt-GPIOs erfolgreich konfiguriert.");
 }
 
 void WLAN_init()
 {
-  Serial.println("--- [2] WLAN-Verbindung gestartet ---");
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid, password);
+  Serial.println("--- Starte eigenen WLAN-Hotspot (AP) ---");
+  WiFi.mode(WIFI_AP);
 
-  // Wir warten im Setup maximal 10 Sekunden auf das WLAN,
-  // damit das Ergometer zur Not auch ohne WLAN normal startet.
-  uint32_t attempt = 0;
-  while (WiFi.status() != WL_CONNECTED && attempt < 20)
+  // WLAN-Name: "DIY-Smartbike", Passwort: mindestens 8 Zeichen (z. B. "smartbike123")
+  bool apStarted = WiFi.softAP("DIY-Smartbike", "smartbike123");
+
+  if (apStarted)
     {
-      delay(500);
-      Serial.print(".");
-      attempt++;
-    }
+      Serial.println("-> Hotspot 'DIY-Smartbike' erfolgreich gestartet!");
+      Serial.print("-> Dashboard erreichbar unter: http://");
+      Serial.println(WiFi.softAPIP()); // Standard: 192.168.4.1
 
-  if (WiFi.status() == WL_CONNECTED)
-    {
-      Serial.println("\n-> WLAN erfolgreich verbunden!");
-      Serial.print("-> IP-Adresse: ");
-      Serial.println(WiFi.localIP());
-
-      // ==========================================
-      // ARDUINO OTA (Over-the-Air) INITIALISIERUNG
-      // ==========================================
-      ArduinoOTA.setHostname(
-          "esp32-ergometer"); // Name, der im VS Code Port-MenÃ¼ erscheint
-      ArduinoOTA.setPassword(
-          "ergometer123"); // Optionales Passwort zur Sicherheit beim Flashen
+      // Kabellose Updates (OTA) funktionieren auch direkt Ã¼ber den Hotspot
+      ArduinoOTA.setHostname("esp32-ergometer");
+      ArduinoOTA.setPassword("ergometer123");
 
       ArduinoOTA.onStart(
           []() { Serial.println("Start des kabellosen Updates..."); });
@@ -817,160 +623,30 @@ void WLAN_init()
           [](ota_error_t error) { Serial.printf("Fehler [%u]: ", error); });
 
       ArduinoOTA.begin();
-      Serial.println("-> OTA-Funk-Updates sind bereit!");
+      Serial.println("-> OTA-Funk-Updates Ã¼ber Hotspot bereit!");
     }
   else
     {
-      Serial.println("\n-> WLAN-Timeout! Starte Ergometer im Offline-Modus.");
+      Serial.println("-> Fehler beim Starten des Hotspots!");
     }
 }
-
-void Display_init()
-{
-
-   // 1. ZUERST Stromversorgung fÃ¼r das Display einschalten!
-  pinMode(PIN_POWER_ON, OUTPUT);
-  digitalWrite(PIN_POWER_ON, HIGH);
-  delay(100); // Kurze Wartezeit, damit der Display-Chip stabil hochfÃ¤hrt
-
-  // 2. Hardware-Reset des ST7789-Chips erzwingen (lÃ¶st das "halb weiÃŸ / halb schwarz"-Problem!)
-  pinMode(5, OUTPUT);
-  digitalWrite(5, HIGH);
-  delay(50);
-  digitalWrite(5, LOW);
-  delay(50);
-  digitalWrite(5, HIGH);
-  delay(150);
-
-  // 3. DANN erst das Display initialisieren
-  tft.init();
-  tft.setRotation(1); // Querformat (1 oder 3)
-  tft.setBrightness(255); // Volle Helligkeit Ã¼ber LovyanGFX!
-  tft.fillScreen(TFT_RED); // Test: Wird der gesamte Bildschirm KNALLROT?
-  tft.setTextColor(TFT_WHITE, TFT_RED);
-  tft.setTextSize(2);
-  tft.drawString("HALLO ESP32!", 20, 40);
-
-  // 4. Hintergrundbeleuchtung einschalten
-  //pinMode(PIN_LCD_BL, OUTPUT);
-  //digitalWrite(PIN_LCD_BL, HIGH);
-
-  // Gitter des neuen displayData-Structs beim Start leeren
-  for (uint32_t r = 0; r < MATRIX_ROWS; r++)
-    {
-      for (uint32_t c = 0; c < MATRIX_COLS; c++)
-        {
-          strcpy(displayData.displayLabels[r][c], "");
-          displayData.displayValues[r][c] = 0;
-          strcpy(displayData.displayMatrix[r][c], "");
-        }
-    }
-  Serial.println("-> [2] Display initialisiert.");
-}
-
-class MyServerCallbacks : public BLEServerCallbacks
-{
-  void onConnect(BLEServer *pServer) { rxBtConnected = true; }
-
-  void onDisconnect(BLEServer *pServer)
-  {
-    rxBtConnected = false;
-    rxControlMode = 0; // Bei Verbindungsabbruch zurÃ¼ck in den manuellen Modus
-    pServer->startAdvertising();
-  }
-};
-
-class ControlPointCallbacks : public BLECharacteristicCallbacks
-{
-  void onWrite(BLECharacteristic *pCharacteristic)
-  {
-    String value = pCharacteristic->getValue();
-    if (value.length() > 0)
-      {
-        uint8_t opcode = value[0];
-
-        // Opcode 0x00: Request Control (Kinomap fordert die Kontrolle an)
-        if (opcode == 0x00)
-          {
-            uint8_t response[] = {0x80, 0x00, 0x01};
-            pControlPointCharacteristic->setValue(response, 3);
-            pControlPointCharacteristic->indicate();
-          }
-
-        // Opcode 0x05: Set Target Power (ERG-Modus / Wattvorgabe)
-        else if (opcode == 0x05 && value.length() >= 3)
-          {
-            rxTargetPower =
-                (uint32_t)((uint8_t)value[1] | ((uint8_t)value[2] << 8));
-            rxControlMode = 2; // Modus auf Watt-Steuerung setzen
-
-            uint8_t response[] = {0x80, 0x05, 0x01};
-            pControlPointCharacteristic->setValue(response, 3);
-            pControlPointCharacteristic->indicate();
-          }
-
-        // Opcode 0x11: Set Simulation Parameters (Slope / Steuerungsvorgabe)
-        else if (opcode == 0x11 && value.length() >= 7)
-          {
-            // FTMS-Standard: Slope wird als vorzeichenbehafteter int16
-            // Ã¼bertragen (AuflÃ¶sung 0.1 %)
-            int16_t rawSlope =
-                (int16_t)((uint8_t)value[3] | ((uint8_t)value[4] << 8));
-
-            // Umrechnung in echte physikalische float-Prozente (z.B. -15 ->
-            // -1.5f)
-            rxTargetSlope = (float)rawSlope / 10.0f;
-            rxControlMode = 1; // Modus auf Strecken-Simulation setzen
-
-            uint8_t response[] = {0x80, 0x11, 0x01};
-            pControlPointCharacteristic->setValue(response, 3);
-            pControlPointCharacteristic->indicate();
-          }
-      }
-  }
-};
 
 void Bluetooth_init()
 {
-  BLEDevice::init("DIY-Smartbike");
-  pServer = BLEDevice::createServer();
-  pServer->setCallbacks(new MyServerCallbacks());
-
-  BLEService *pService = pServer->createService(ftmsServiceUUID);
-
-  pControlPointCharacteristic = pService->createCharacteristic(
-      ftmsControlPointUUID,
-      BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_INDICATE);
-  pControlPointCharacteristic->setCallbacks(new ControlPointCallbacks());
-  pBikeDataCharacteristic = pService->createCharacteristic(
-      ftmsBikeDataUUID, BLECharacteristic::PROPERTY_NOTIFY);
-
-  pService->start();
-
-  BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
-  pAdvertising->addServiceUUID(ftmsServiceUUID);
-  pAdvertising->setScanResponse(true);
-  pAdvertising->setMinPreferred(0x06);
-  pAdvertising->setMinPreferred(0x12);
-  pServer->startAdvertising();
-
+  NimBLEDevice::init("DIY-Smartbike");
   initHeartRateScan();
-
-  Serial.println("-> Bluetooth FTMS aktiv auf Core 0.");
+  Serial.println("-> NimBLE Client aktiv auf Core 0.");
 }
 
 void handleWlanOTA()
 {
-  if (WiFi.status() == WL_CONNECTED)
-    {
       ArduinoOTA.handle();
-    }
 }
 
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\main_prg.cpp
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\main_prg.cpp
 ==============================================================================
 
 #include "modules.h"
@@ -978,7 +654,7 @@ FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\main_prg.cpp
 void main_prg()
 {
   // 1. Inputs einlesen -> getInputs.cpp
-  getFTMSInputs();
+  getWebInputs();
   getPulsInputs();
   getGPIOInputs();
 
@@ -989,69 +665,42 @@ void main_prg()
 
   // 3. Outputs schreiben -> setOutputs.cpp
   setGPIOOutputs();
-  simulateMotorHardware();
-  setFTMSOutputs();
+  // simulateMotorHardware();
+  // setWebOutputs();
 
   // 4. Diagnose ausgeben -> diag_Display.cpp
-  showDiagData();
+  // showDiagOnboardDisplay();
+  //showDiagHotSport();
 }
 
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\modules.h
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\modules.h
 ==============================================================================
 
 #ifndef MODULES_H
 #define MODULES_H
 
-#define INIT_SYS_CPP .
-
 #include "system_data.h"
-#include <BLEDevice.h>
 #include <stdint.h>
 
 void WebDashboard_init();
 void handleWebDashboard();
+void simulateMotorHardware();
 
+// ==============================================================================
+// Web-Simulations-Variablen (Core 0 -> Core 1)
 inline volatile bool webSimActive = false;
 inline volatile int32_t webSimCadence = 85;
 inline volatile float webSimSlope = 0.0f;
 inline volatile uint32_t webSimRefTriggerUntil = 0;
 
-void simulateMotorHardware();
-// ==============================================================================
-inline volatile uint32_t rxControlMode = 0;
-inline volatile uint32_t rxTargetPower = 0;
-inline volatile float rxTargetSlope = 0.0f;
-inline volatile bool rxBtConnected = false;
-
+// Pulsgurt-Variablen (Core 0 -> Core 1)
 inline volatile int32_t rxHeartRate = 0;
 inline volatile int32_t rxHrBattery = 100;
 inline volatile bool rxHrConnected = false;
 
-inline volatile float rxWindSpeed = 0.0f;
-inline volatile float rxCrr = 0.004f;
-inline volatile float rxCw = 0.32f;
-
-// Globale Bluetooth-Zeiger
-// Globale Bluetooth-Zeiger (Deklaration fÃ¼r alle Module)
-extern BLEServer *pServer;
-extern BLECharacteristic *pControlPointCharacteristic;
-extern BLECharacteristic *pBikeDataCharacteristic;
-
-// ==============================================================================
-/*
-inline const BLEUUID hrServiceUUID("0000180d-0000-1000-8000-00805f9b34fb");
-inline const BLEUUID hrCharUUID("00002a37-0000-1000-8000-00805f9b34fb");
-inline const BLEUUID batServiceUUID("0000180f-0000-1000-8000-00805f9b34fb");
-inline const BLEUUID batCharUUID("00002a19-0000-1000-8000-00805f9b34fb");
-
-inline const BLEUUID ftmsServiceUUID("00001826-0000-1000-8000-00805f9b34fb");
-inline const BLEUUID
-    ftmsControlPointUUID("00002ad9-0000-1000-8000-00805f9b34fb");
-inline const BLEUUID ftmsBikeDataUUID("00002ad2-0000-1000-8000-00805f9b34fb");
-*/
 // ==============================================================================
 // HARDWARE-INTERRUPTS (ISRs)
 extern void cadenceISR();
@@ -1059,11 +708,6 @@ extern void encoderISR();
 extern void referenceISR();
 
 // ==============================================================================
-
-// ==============================================================================
-
-// ==============================================================================
-
 // Haupt-Steuerungsschleife
 void main_prg();
 
@@ -1072,10 +716,10 @@ void ESP_init();
 void WLAN_init();
 void handleWlanOTA();
 void Bluetooth_init();
-void Display_init();
+//void Display_init();
 
 // 2. Inputs
-void getFTMSInputs();
+void getWebInputs();
 void getPulsInputs();
 void getGPIOInputs();
 
@@ -1086,20 +730,17 @@ void calcMotorPos();
 
 // 4. Outputs
 void setGPIOOutputs();
-void setFTMSOutputs();
 
 // 5. Diagnose & Display
-void showDiagData();
-void showDisplayDiag();
-void setField(int32_t row, int32_t col, const char *label,
-              const char *valueText);
+//void showDiagOnboardDisplay();
+//void showDisplayDiag();
 
 #endif
 
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\processing.cpp
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\processing.cpp
 ==============================================================================
 
 #include "config.h"
@@ -1111,18 +752,19 @@ void calcCtrlMode()
 {
   uint32_t nowMs = millis();
 
-  // --- FALL A: App (Kinomap) ist aktiv verbunden ---
-  if (ftmsData.btClientConnected)
+  // Solange Homing aktiv ist, Modus nicht Ã¼berschreiben
+    if (systemData.controlMode == OpMode::LISTEN ||
+        systemData.controlMode == OpMode::HOMING)
     {
-      if (rxControlMode == 1)
-        {
-          systemData.controlMode = OpMode::SIMU;
-        }
-      else
-        {
-          systemData.controlMode = OpMode::MANUAL;
-        }
+      return;
     }
+    
+  // --- FALL A: Web-Strecken-Simulation (Handy) ist aktiv ---
+  if (webData.simActive)
+    {
+      systemData.controlMode = OpMode::SIMU;
+    }
+
   // --- FALL B: Pulsgurt ist gekoppelt -> Puls-Training ---
   else if (pulsGurtData.hrSensorConnected)
     {
@@ -1209,7 +851,7 @@ void calcGear()
 
       if (systemData.controlMode == OpMode::SIMU)
         {
-          float slope_decimal = ftmsData.targetSlope / 100.0f;
+          float slope_decimal = webData.targetSlope / 100.0f;
 
           float p_gravity =
               TOTAL_SYSTEM_WEIGHT_KG * GRAVITY_G * slope_decimal * v_ms;
@@ -1256,8 +898,7 @@ void calcMotorPos()
 // Stufe 24 (680 Schritte) entspricht.
 {
   float normalizedTorque = systemData.targetTorqueNm / 80.0f;
-  int32_t targetLevel =
-      (int32_t)round(normalizedTorque * (float)(MOTOR_POS_COUNT - 1)) + 1;
+  int32_t targetLevel = (int32_t)round(normalizedTorque * (float)(MOTOR_POS_COUNT - 1));
 
   if (targetLevel < 1)
     targetLevel = 1;
@@ -1270,7 +911,7 @@ void calcMotorPos()
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\secrets.h
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\secrets.h
 ==============================================================================
 
 #ifndef SECRETS_H
@@ -1285,7 +926,7 @@ const char *password = "DEIN_WLAN_PASSWORT";
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\setOutputs.cpp
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\setOutputs.cpp
 ==============================================================================
 
 #include "config.h"
@@ -1295,6 +936,11 @@ FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\setOutputs.cpp
 
 // Hilfsfunktion: Setzt die PWM-Geschwindigkeit mit einer linearen 100ms-Rampe
 void driveMotorPWM(bool forward, bool stopRequest)
+{
+  return;
+}
+
+void driveMotorPWM2(bool forward, bool stopRequest)
 {
   uint32_t elapsed = millis() - gpioData.motorStateStartTime;
   uint32_t duty = 0;
@@ -1379,6 +1025,18 @@ void setGPIOOutputs()
   if (finalTarget > MOTOR_ABSPOS[MOTOR_POS_COUNT - 1])
     finalTarget = MOTOR_ABSPOS[MOTOR_POS_COUNT - 1];
 
+  
+  // Im LISTEN-Modus Ã¼bernimmt das ET6-Display -> ESP-AusgÃ¤nge abschalten!
+  if (systemData.controlMode == OpMode::LISTEN)
+    {
+      ledcWrite(MOTOR_POS_PIN, 0);
+      ledcWrite(MOTOR_NEG_PIN, 0);
+      gpioData.motorPosOutputActive = false;
+      gpioData.motorNegOutputActive = false;
+      gpioData.currentMotorState = MotorState::STOPPED;
+      return;
+    }
+
   // --- FALL 1: Referenzfahrt (Homing) ---
   if (systemData.controlMode == OpMode::HOMING)
     {
@@ -1458,70 +1116,10 @@ void setGPIOOutputs()
     }
 }
 
-void setFTMSOutputs()
-{
-  // Wir senden nur Daten, wenn ein Smartphone/Tablet aktiv verbunden ist
-  if (!ftmsData.btClientConnected || pBikeDataCharacteristic == nullptr)
-    {
-      return;
-    }
-
-  static uint32_t lastTxTime = 0;
-  if (millis() - lastTxTime >= 1000) // Exakt jede Sekunde senden
-    {
-      lastTxTime = millis();
-
-      // FTMS Indoor Bike Data Format (Standard-Definition):
-      // Byte 0-1: Flags (bestimmen, welche Daten gesendet werden)
-      //   Bit 0: 0 = More Data present (wir senden alles in einem Paket)
-      //   Bit 1: 1 = Average Speed present (nein, wir senden nur die aktuelle)
-      //   Bit 2: 1 = Instantaneous Cadence present (Ja! Trittfrequenz ist
-      //   dabei) Bit 3: 1 = Total Distance present (optional) Bit 4: 1 =
-      //   Resistance Level present (optional) Bit 5: 1 = Instantaneous Power
-      //   present (Ja! Leistung ist dabei)
-      // Flags-Wert: Bit 2 (Cadence) und Bit 5 (Power) aktiv -> 0x0004 | 0x0020
-      // = 0x0024 Da wir die Geschwindigkeit immer mitsenden (ist Standard, wenn
-      // Flags Bit 0 = 0):
-
-      uint8_t txBuffer[8];
-
-      // 1. Flags eintragen (Byte 0 & 1)
-      uint16_t flags = 0x0024;
-      txBuffer[0] = (uint8_t)(flags & 0xFF);
-      txBuffer[1] = (uint8_t)((flags >> 8) & 0xFF);
-
-      // 2. Geschwindigkeit eintragen (Byte 2 & 3)
-      // FTMS-Standard verlangt km/h mit einer AuflÃ¶sung von 0.01 (km/h * 100)
-      uint16_t speedVal = (uint16_t)(systemData.speedKmH * 100.0f);
-      txBuffer[2] = (uint8_t)(speedVal & 0xFF);
-      txBuffer[3] = (uint8_t)((speedVal >> 8) & 0xFF);
-
-      // 3. Trittfrequenz eintragen (Byte 4 & 5)
-      // FTMS-Standard verlangt Kurbelumdrehungen mit einer AuflÃ¶sung von 0.5
-      // (RPM * 2)
-      uint16_t cadenceVal = (uint16_t)(systemData.cadenceRPM * 2);
-      txBuffer[4] = (uint8_t)(cadenceVal & 0xFF);
-      txBuffer[5] = (uint8_t)((cadenceVal >> 8) & 0xFF);
-
-      // 4. Leistung eintragen (Byte 6 & 7)
-      // FTMS-Standard verlangt Watt als vorzeichenbehafteten 16-Bit Wert
-      // (Direktwert)
-      int16_t powerVal =
-          (int16_t)
-              systemData.targetPowerWatt; // Oder Ist-Watt, sobald berechnet
-      txBuffer[6] = (uint8_t)(powerVal & 0xFF);
-      txBuffer[7] = (uint8_t)((powerVal >> 8) & 0xFF);
-
-      // Daten an den Bluetooth-Stack Ã¼bergeben und an Kinomap abschicken!
-      pBikeDataCharacteristic->setValue(txBuffer, 8);
-      pBikeDataCharacteristic->notify(); // LÃ¶st das Senden auf Core 0 aus!
-    }
-}
-
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\system_data.h
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\system_data.h
 ==============================================================================
 
 #ifndef SYSTEM_DATA_H
@@ -1529,16 +1127,18 @@ FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\system_data.h
 
 #include <Arduino.h>
 
-
+const uint32_t MATRIX_ROWS = 21;
+const uint32_t MATRIX_COLS = 5;
 const uint32_t COL_CHAR_LIMIT = 10;
 const int32_t HR_BUFFER_SIZE = 10;
 
 // Die sprechenden Betriebsmodi des Smartbikes
 enum class OpMode : int32_t {
-  HOMING = 0, // Referenzfahrt nach dem Start
-  MANUAL = 1, // Manueller Modus Ã¼ber Gangschaltung
-  PULS = 2,   // Puls-Training (Cardio-Modus)
-  SIMU = 3    // Interaktive Strecken-Simulation (Kinomap)
+  LISTEN = 0, // MithÃ¶r-Modus: GPIO 1 & 2 aus, ET6-Display regelt Motor
+  HOMING = 1, // Referenzfahrt nach dem Start
+  MANUAL = 2, // Manueller Modus Ã¼ber Gangschaltung
+  PULS = 3,   // Puls-Training (Cardio-Modus)
+  SIMU = 4    // Interaktive Strecken-Simulation (Webseite / Handy)
 };
 
 // ZustÃ¤nde fÃ¼r die sanfte 100ms-Motor-Rampe
@@ -1551,17 +1151,12 @@ enum class MotorState : int32_t {
 };
 
 // ==============================================================================
-// 1. SCHNITTSTELLE: Bluetooth FTMS (Kinomap)
+// 1. SCHNITTSTELLE: Web-Simulation / Handy-Steuerung
 // ==============================================================================
-struct FTMSServiceData
+struct WebSimData
 {
-  bool btClientConnected;   // Verbindung zur App aktiv
-  float targetSlope;        // Soll-Steigung von der App in %
-  uint32_t targetPowerWatt; // Soll-Leistung von der App im ERG-Modus
-  OpMode rxControlMode;     // Von der App angeforderter Modus (Simu/Manual)
-  float windSpeed;
-  float crr;
-  float cw;
+  bool simActive;    // Strecken-Simulation auf Webseite aktiv
+  float targetSlope; // Soll-Steigung von der Webseite in %
 };
 
 // ==============================================================================
@@ -1585,20 +1180,24 @@ struct PulsGurtData
 // ==============================================================================
 struct GPIOHardwareData
 {
+  // Live-ZustÃ¤nde der Outputs
+  bool motorPosOutputActive; // Zustand von GPIO 1 (PWM > 0)
+  bool motorNegOutputActive; // Zustand von GPIO 2 (PWM > 0)
+  
   // Live-ZustÃ¤nde der physikalischen Pins (Wichtig fÃ¼r Diagnose und Logik)
+  bool motorDriveNegActive;    // Zustand von GPIO 3 (Motor fÃ¤hrt negativ)
   bool cadenceRawPulse;        // Momentaner Zustand von GPIO 10 (Reed-Sensor)
-  bool encoderRawPulse;        // Momentaner Zustand von GPIO 11
-                               // (Motor-Inkrementalgeber)
-  bool referenceSwitchPressed; // Momentaner Zustand von GPIO 12
-                               // (Referenzschalter, entprellt/aktiviert)
+  bool encoderRawPulse;        // Momentaner Zustand von GPIO 11 (Motor-Inkrementalgeber)
+  bool referenceSwitchPressed; // Momentaner Zustand von GPIO 12 (Referenzschalter, entprellt/aktiviert)
+  bool reserve13Active;        // Momentaner Zustand von GPIO 13
 
-  bool pedalPulseDetected; // Signalisiert, dass ein Kurbel-Umdrehungs-Impuls
-                           // erkannt wurde (ISR-Trigger)
-  uint32_t actualMotorPosition; // Aktuell gezÃ¤hlte Schrittzahl des
-                                // Inkrementalgebers (Ist-Wert)
-  uint32_t targetMotorPosition; // Anzufahrende Ziel-Schrittzahl des Stellmotors
-                                // (Soll-Wert)
-
+  // Latching-Speicher fÃ¼r GPIO 13 ("jemals Ein / jemals Aus")
+  bool reserve13EverOn;
+  bool reserve13EverOff;
+  
+  bool pedalPulseDetected; // Signalisiert, dass ein Kurbel-Umdrehungs-Impuls erkannt wurde (ISR-Trigger)
+  int32_t actualMotorPosition; // Aktuell gezÃ¤hlte Schrittzahl des Inkrementalgebers (Ist-Wert)
+  uint32_t targetMotorPosition; // Anzufahrende Ziel-Schrittzahl des Stellmotors (Soll-Wert)
   uint32_t lastGearChangeTime;
 
   MotorState currentMotorState;
@@ -1629,35 +1228,19 @@ struct ErgometerData
 };
 
 // ==============================================================================
-// 5. DIAGNOSE & VISUALISIERUNG: TFT Onboard-Display
-// ==============================================================================
-struct DisplayData
-{
-  // Speicher fÃ¼r Labels, z.B. "RPM" (Max 5 Zeichen + Nullterminator)
-  char displayLabels[MATRIX_ROWS][MATRIX_COLS][6];
-
-  // Speicher fÃ¼r Ganzzahlen-Werte, die den Labels zugeordnet sind
-  uint32_t displayValues[MATRIX_ROWS][MATRIX_COLS];
-
-  // Der fertige, formatierte String, den das Display zeichnet
-  char displayMatrix[MATRIX_ROWS][MATRIX_COLS][COL_CHAR_LIMIT + 1];
-};
-
-// ==============================================================================
 // INLINE-DEFINITIONEN (Echte Definitionen direkt im Header!)
 // ==============================================================================
-inline FTMSServiceData ftmsData;
+inline WebSimData webData;
 inline PulsGurtData pulsGurtData;
 inline GPIOHardwareData gpioData;
 inline ErgometerData systemData;
-inline DisplayData displayData;
 
 #endif
 
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\Task_Config.cpp
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\Task_Config.cpp
 ==============================================================================
 
 #include "modules.h"
@@ -1675,13 +1258,12 @@ Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore* |
 Get-Content Gesamter_Code.txt | Set-Clipboard 
 
 todo:
+simulationsmodus fÃ¼r DC-Motor einbauen
 Code umbauen auf: "float calculatePower(float slope, float speed, float weight);" 
-Display auskommentieren, da defekt
 Spaghetti-Code entflechten und DatenfluÃŸ sauberer darstellen 
 Debugging Ã¼ber WLAN Hotspot definieren und ausgeben 
 serial.print durch WLAN.print austauschen 
 Aufrufhierarchie mit Doxygen ausprobieren
-
 
 Step0: Hardware und Software zusammenstellen
 Step1: ESP mit ET6 zusammenbringen, GPIOS einlesen und per WLAN anzeigen
@@ -1689,6 +1271,10 @@ Step2: ET6-Display und Funktionen mit ESP nachbilden und abgleichen
 Step3: Bluetooth-Pulsgurt einlesen und Puls-Modi von ET6 nachbilden
 Step4: WLAN Hotspot aufmachen und Steigung einlesen und verarbeiten
 Step5: WebSite hosten, die Video im Handy lÃ¤dt und gemÃ¤ÃŸ Fahrradgeschwindigkeit anspielt
+
+erledigt:
+Display auskommentieren, da defekt
+
 
  * ==============================================================================
  *                         PROGRAMMAUFRUF-HIERARCHIE
@@ -1728,8 +1314,8 @@ Step5: WebSite hosten, die Video im Handy lÃ¤dt und gemÃ¤ÃŸ Fahrradgeschwi
 void setup()
 {
   ESP_init();
-  Display_init();
   WLAN_init();
+  // DisplayInit();
   WebDashboard_init();
   Bluetooth_init();
 
@@ -1773,460 +1359,355 @@ void wirelessConnectivityLoop(void *pvParameters)
 
 
 ==============================================================================
-FILE:C:\Users\alex\Documents\Ergoemter\BLE_Bridge\src\web_dashboard.cpp
+FILE:C:\Users\alex\Documents\Ergometer\BLE_Bridge\src\web_dashboard.cpp
 ==============================================================================
 
 #include "config.h"
 #include "modules.h"
 #include "system_data.h"
+#include <Arduino.h>
 #include <WebServer.h>
-#include <WiFi.h>
 
-WebServer server(80);
+extern volatile int32_t isrEncoderCount;
 
+static WebServer server(80);
+
+// clang-format off
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html lang="de">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DIY-Smartbike Cockpit</title>
+  <title>DIY-Smartbike Diagnose</title>
   <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background-color: #0b0e11;
-      color: #e2e8f0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      margin: 0;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      max-width: 720px;
+      margin: 0 auto;
     }
-    h2, h3 {
-      margin: 0 0 12px 0;
-      color: #38bdf8;
-      width: 100%;
-      max-width: 900px;
-      border-bottom: 1px solid #1e293b;
-      padding-bottom: 6px;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-      gap: 12px;
-      width: 100%;
-      max-width: 900px;
-      margin-bottom: 18px;
-    }
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      background-color: #131820;
-      border-radius: 8px;
-      overflow: hidden;
-      border: 1px solid #1e293b;
-    }
-    th {
-      background-color: #1e293b;
-      color: #94a3b8;
-      text-align: left;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      text-transform: uppercase;
-    }
-    td {
-      border-bottom: 1px solid #1e293b;
-      padding: 9px 12px;
-      font-size: 0.95rem;
-    }
-    td.val {
-      font-family: 'Courier New', Courier, monospace;
-      font-weight: bold;
-      color: #4ade80;
-      text-align: right;
-      font-size: 1.05rem;
-    }
-    td.disc {
-      color: #f87171;
-    }
-    .sim-box {
-      width: 100%;
-      max-width: 876px;
-      border: 1px solid #1e293b;
-      background-color: #131820;
-      padding: 14px;
-      border-radius: 8px;
-    }
-    .control-row {
-      margin: 12px 0;
-      display: flex;
-      flex-direction: column;
-    }
-    label {
+    header {
       display: flex;
       justify-content: space-between;
-      margin-bottom: 6px;
-      font-weight:600;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
     }
-    input[type=range] {
-      width: 100%;
-      accent-color: #38bdf8;
-      height: 24px;
+    header h1 { font-size: 1.25rem; font-weight: 700; color: var(--accent); }
+    .mode-badge {
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--accent);
     }
-    .toggle-row {
+
+    /* 4 Modus-Schalter */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .mode-btn {
+      padding: 12px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+    }
+    .mode-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    /* GPIO-Liste */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .gpio-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 11px 12px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      gap: 10px;
+    }
+    .gpio-row:last-child { margin-bottom: 0; }
+    .gpio-name { font-weight: 600; font-size: 0.95rem; }
+    .gpio-right {
       display: flex;
       align-items: center;
       gap: 10px;
-      font-size: 1.05rem;
-      margin-bottom: 12px;
+      text-align: right;
     }
-    input[type=checkbox] {
-      width: 22px;
-      height: 22px;
-      accent-color: #38bdf8;
+    .gpio-extra {
+      font-size: 0.85rem;
+      color: var(--accent);
+      font-weight: 600;
     }
-    .btn-row {
-      display: flex;
-      gap: 10px;
-      margin-top: 14px;
-      flex-wrap: wrap;
+    .pill {
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      min-width: 58px;
+      text-align: center;
     }
-    button {
-      background-color: #1e293b;
-      color: #38bdf8;
-      border: 1px solid #38bdf8;
-      padding: 10px 16px;
-      border-radius: 6px;
-      font-size: 0.95rem;
-      font-weight: bold;
-      cursor: pointer;
-      flex: 1;
-      min-width: 120px;
+    .pill.on {
+      background: rgba(34, 197, 94, 0.2);
+      color: var(--green);
+      border: 1px solid var(--green);
     }
-    button:active {
-      background-color: #38bdf8;
-      color: #0b0e11;
-    }
-    button.ref-btn {
-      border-color: #f59e0b;
-      color: #fbbf24;
-    }
-    button.ref-btn:active {
-      background-color: #f59e0b;
-      color: #0b0e11;
-    }
-    .status {
-      margin-top: 10px;
-      font-size: 0.8rem;
-      color: #64748b;
+    .pill.off {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--red);
+      border: 1px solid var(--red);
     }
   </style>
 </head>
 <body>
-  <h2>DIY-SMARTBIKE LIVE-TELEMETRIE</h2>
-  <div class="grid">
-    <table>
-      <thead><tr><th>Sensor / App</th><th style="text-align:right">Wert</th></tr></thead>
-      <tbody id="col1"></tbody>
-    </table>
-    <table>
-      <thead><tr><th>Antrieb / Motor</th><th style="text-align:right">Wert</th></tr></thead>
-      <tbody id="col2"></tbody>
-    </table>
+
+  <header>
+    <h1>DIY-Smartbike</h1>
+    <span class="mode-badge" id="hdr-mode">LISTEN</span>
+  </header>
+
+  <!-- 4 MODUS-SCHALTER -->
+  <div class="mode-grid">
+    <button class="mode-btn active" id="btn-listen" onclick="setMode('listen')">Listen</button>
+    <button class="mode-btn" id="btn-manual" disabled title="Kommt spÃ¤ter">Manual</button>
+    <button class="mode-btn" id="btn-puls" disabled title="Kommt spÃ¤ter">Puls</button>
+    <button class="mode-btn" id="btn-simu" onclick="resetPos()">Pos = 0</button>
   </div>
 
-  <div class="sim-box">
-    <h3>SCHREIBTISCH-SIMULATION</h3>
-    <div class="toggle-row">
-      <input type="checkbox" id="simActive" onchange="sendSim()">
-      <label for="simActive" style="margin:0">Simulation aktiv (Sensoren + virtueller Motor)</label>
+  <!-- GPIO-ZUSTÃ„NDE -->
+  <div class="card">
+    <h2>GPIO Live-Status &amp; Signale</h2>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Motor positiv (GPIO 1)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g1">Aus</span>
+      </div>
     </div>
 
-    <div class="control-row">
-      <label><span>Kadenz:</span><span id="rpmVal">85 RPM</span></label>
-      <input type="range" id="rpm" min="0" max="140" value="85" oninput="updateLabels()" onchange="sendSim()">
+    <div class="gpio-row">
+      <span class="gpio-name">Motor negativ (GPIO 2)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g2">Aus</span>
+      </div>
     </div>
 
-    <div class="control-row">
-      <label><span>Steigung:</span><span id="slopeVal">0.0 %</span></label>
-      <input type="range" id="slope" min="-10" max="20" step="0.5" value="0" oninput="updateLabels()" onchange="sendSim()">
+    <div class="gpio-row">
+      <span class="gpio-name">Motor fÃ¤hrt negativ (GPIO 3)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g3">Aus</span>
+      </div>
     </div>
 
-    <div class="btn-row">
-      <button onclick="sendAction('gear_down')">Gang -</button>
-      <button onclick="sendAction('gear_up')">Gang +</button>
-      <button class="ref-btn" onclick="sendAction('ref')">Referenz-Schalter (IstPos = 0)</button>
+    <div class="gpio-row">
+      <span class="gpio-name">Inkremental (GPIO 10)</span>
+      <div class="gpio-right">
+        <span class="gpio-extra" id="val-pos">Pos: 0</span>
+        <span class="pill off" id="g10">Aus</span>
+      </div>
     </div>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Kadenz (GPIO 11)</span>
+      <div class="gpio-right">
+        <span class="gpio-extra" id="val-cad">0 rpm</span>
+        <span class="pill off" id="g11">Aus</span>
+      </div>
+    </div>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Referenz (GPIO 12)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g12">Aus</span>
+      </div>
+    </div>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Encoder-Versorgung (GPIO 13)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g13">Aus</span>
+      </div>
+    </div>
+  
   </div>
-
-  <div class="status" id="status">Verbinde...</div>
 
   <script>
-    function updateLabels() {
-      document.getElementById('rpmVal').textContent = document.getElementById('rpm').value + ' RPM';
-      document.getElementById('slopeVal').textContent = parseFloat(document.getElementById('slope').value).toFixed(1) + ' %';
+    function setMode(mode) {
+      fetch('/mode?set=' + mode);
     }
 
-    async function sendSim() {
-      updateLabels();
-      const active = document.getElementById('simActive').checked ? 1 : 0;
-      const rpm = document.getElementById('rpm').value;
-      const slope = document.getElementById('slope').value;
-      await fetch(`/sim?active=${active}&rpm=${rpm}&slope=${slope}`);
+    function resetPos() {
+      fetch('/resetpos').then(() => fetchData());
+    }
+      
+    function setPill(id, isOn) {
+      const el = document.getElementById(id);
+      el.textContent = isOn ? 'Ein' : 'Aus';
+      el.className = 'pill ' + (isOn ? 'on' : 'off');
     }
 
-    async function sendAction(cmd) {
-      await fetch(`/action?cmd=${cmd}`);
-      updateMatrix();
+    function setMode(mode) {
+      fetch('/mode?set=' + mode);
     }
 
-    function renderRows(items) {
-      return items.map(item => {
-        const isDisc = item.includes('Disc');
-        return `<tr><td>${item}</td><td class="val ${isDisc ? 'disc' : ''}">${item}</td></tr>`;
-      }).join('');
-    }
-
-    async function updateMatrix() {
+    async function fetchData() {
       try {
         const res = await fetch('/data');
-        const data = await res.json();
-        document.getElementById('col1').innerHTML = renderRows(data.col1);
-        document.getElementById('col2').innerHTML = renderRows(data.col2);
-        document.getElementById('status').textContent = 'Live-Update aktiv (' + new Date().toLocaleTimeString() + ')';
-      } catch (e) {
-        document.getElementById('status').textContent = 'Verbindung unterbrochen...';
-      }
+        const d = await res.json();
+
+        document.getElementById('hdr-mode').textContent = d.mode;
+        document.getElementById('btn-listen').classList.toggle('active', d.mode === 'LISTEN');
+
+        setPill('g1', d.g1);
+        setPill('g2', d.g2);
+        setPill('g3', d.g3);
+        setPill('g10', d.g10);
+        setPill('g11', d.g11);
+        setPill('g12', d.g12);
+        setPill('g13', d.g13);
+
+        document.getElementById('val-cad').textContent = d.cadence + ' rpm';
+        document.getElementById('val-pos').textContent = 'Pos: ' + d.posAct;
+
+      } catch (e) {}
     }
-    setInterval(updateMatrix, 300);
-    updateMatrix();
+
+    setInterval(fetchData, 200);
+    fetchData();
   </script>
 </body>
 </html>
 )rawliteral";
+// clang-format on
 
-// Virtueller Stellmotor & Referenzschalter (wird alle 10ms in main_prg aufgerufen)
-void simulateMotorHardware()
+static const char *modeToString(OpMode m)
 {
-  if (!webSimActive) return;
-
-  // 1. Wenn der Referenz-Button geklickt wurde, Endschalter fÃ¼r 300ms betÃ¤tigen & IstPos nullen
-  if (webSimRefTriggerUntil > millis())
+  switch (m)
     {
-      gpioData.referenceSwitchPressed = true;
-      gpioData.actualMotorPosition = 0;
-      return;
+      case OpMode::LISTEN:
+        return "LISTEN";
+      case OpMode::HOMING:
+        return "HOMING";
+      case OpMode::MANUAL:
+        return "MANUAL";
+      case OpMode::PULS:
+        return "PULS";
+      case OpMode::SIMU:
+        return "SIMU";
+      default:
+        return "UNKNOWN";
     }
-  else
-    {
-      gpioData.referenceSwitchPressed = false;
-    }
+}
 
-  // 2. Motorbewegung simulieren (alle 20ms ein Inkrement in die aktive Drehrichtung)
-  static uint32_t lastStepTime = 0;
-  if (gpioData.currentMotorState != MotorState::STOPPED && (millis() - lastStepTime >= 20))
+void handleRoot() { server.send_P(200, "text/html", INDEX_HTML); }
+
+void handleData()
+{
+  char json[512];
+  snprintf(json, sizeof(json),
+           "{"
+           "\"mode\":\"%s\","
+           "\"g1\":%s,"
+           "\"g2\":%s,"
+           "\"g3\":%s,"
+           "\"g10\":%s,"
+           "\"g11\":%s,"
+           "\"g12\":%s,"
+           "\"g13\":%s,"
+           "\"cadence\":%ld,"
+           "\"posAct\":%ld"
+           "}",
+           modeToString(systemData.controlMode),
+           gpioData.motorPosOutputActive ? "true" : "false",
+           gpioData.motorNegOutputActive ? "true" : "false",
+           gpioData.motorDriveNegActive ? "true" : "false",
+           gpioData.encoderRawPulse ? "true" : "false",   // g10 = GPIO 10 (INKREMENTAL_PIN)
+           gpioData.cadenceRawPulse ? "true" : "false",   // g11 = GPIO 11 (KADENCE_PIN)
+          gpioData.reserve13Active ? "true" : "false",        // g12 = GPIO 12 (SUPPLY_ENCODER_PIN)
+          gpioData.referenceSwitchPressed ? "true" : "false", // g13 = GPIO 13 (REFERENCE_PIN)
+           (long)systemData.cadenceRPM,
+           (long)gpioData.actualMotorPosition);
+
+  server.send(200, "application/json", json);
+}
+
+void handleResetPos()
+{
+  isrEncoderCount = 0;
+  gpioData.actualMotorPosition = 0;
+  server.send(200, "text/plain", "OK");
+}
+
+void handleMode()
+{
+  if (server.hasArg("set"))
     {
-      lastStepTime = millis();
-      if (gpioData.activeDirectionPos)
+      String m = server.arg("set");
+      if (m == "listen")
         {
-          // Motor + -> IstPos steigt
-          if (gpioData.actualMotorPosition < 750)
-            {
-              gpioData.actualMotorPosition++;
-            }
+          systemData.controlMode = OpMode::LISTEN;
         }
-      else
-        {
-          // Motor - -> IstPos sinkt
-          if (gpioData.actualMotorPosition > 0)
-            {
-              gpioData.actualMotorPosition--;
-            }
-        }
+      // Manual, Puls und Simu sind vorerst gesperrt und folgen spÃ¤ter
     }
+  server.send(200, "text/plain", "OK");
 }
 
-const char *getOpModeText(OpMode mode)
-{
-  switch (mode)
-    {
-      case OpMode::HOMING: return "Homing";
-      case OpMode::MANUAL: return "Manual";
-      case OpMode::PULS:   return "Puls";
-      case OpMode::SIMU:   return "Simu";
-      default:             return "Unbekannt";
-    }
-}
-
-const char *getMotorStateText(MotorState state)
-{
-  switch (state)
-    {
-      case MotorState::STOPPED:  return "STOP";
-      case MotorState::ACCEL:    return "ACCEL";
-      case MotorState::RUNNING:  return "RUN";
-      case MotorState::DECEL:    return "DECEL";
-      case MotorState::BACKLASH: return "BACKLASH";
-      default:                   return "?";
-    }
-}
-
-void handleMatrixData()
-{
-  char buf[64];
-  String col1 = "[";
-  String col2 = "[";
-
-  auto addItem = [](String &arr, const char *name, const char *val) {
-    if (arr.length() > 1) arr += ",";
-    arr += "[\"" + String(name) + "\",\"" + String(val) + "\"]";
-  };
-
-  // --- LINKE TABELLE: Sensoren, App & Fahrphysik ---
-  if (pulsGurtData.hrSensorConnected)
-    snprintf(buf, sizeof(buf), "%lu bpm (Avg %lu)", pulsGurtData.heartRateBPM, pulsGurtData.heartRateAverage);
-  else
-    snprintf(buf, sizeof(buf), "Disc (%ld bpm)", systemData.heartRateBPM);
-  addItem(col1, "Puls", buf);
-
-  snprintf(buf, sizeof(buf), "%lu %%", pulsGurtData.batteryPercent);
-  addItem(col1, "PulsBat", buf);
-
-  if (ftmsData.btClientConnected || webSimActive)
-    snprintf(buf, sizeof(buf), "%.1f %%", ftmsData.targetSlope);
-  else
-    snprintf(buf, sizeof(buf), "Disc (%.1f %%)", ftmsData.targetSlope);
-  addItem(col1, "Steigung", buf);
-
-  if (ftmsData.btClientConnected)
-    snprintf(buf, sizeof(buf), "%.1f m/s", ftmsData.windSpeed);
-  else
-    snprintf(buf, sizeof(buf), "Disc (%.1f m/s)", ftmsData.windSpeed);
-  addItem(col1, "WindSpeed", buf);
-
-  if (ftmsData.btClientConnected)
-    snprintf(buf, sizeof(buf), "%.4f crr", ftmsData.crr);
-  else
-    snprintf(buf, sizeof(buf), "Disc (%.4f crr)", ftmsData.crr);
-  addItem(col1, "Ground (crr)", buf);
-
-  snprintf(buf, sizeof(buf), "%s", gpioData.cadenceRawPulse ? "HIGH (1)" : "LOW (0)");
-  addItem(col1, "Kadenz Pin", buf);
-
-  snprintf(buf, sizeof(buf), "%ld RPM", systemData.cadenceRPM);
-  addItem(col1, "Kadenz", buf);
-
-  snprintf(buf, sizeof(buf), "%.1f km/h", systemData.speedKmH);
-  addItem(col1, "Geschwindigkeit", buf);
-
-  snprintf(buf, sizeof(buf), "%lu W (Soll %lu W)", systemData.currentPowerWatt, systemData.targetPowerWatt);
-  addItem(col1, "Leistung", buf);
-
-  snprintf(buf, sizeof(buf), "%.2f km", systemData.distanceMillimeters / 1000000.0f);
-  addItem(col1, "Distanz", buf);
-
-  // --- RECHTE TABELLE: Modus, Gang & Stellmotor ---
-  addItem(col2, "OpMode", getOpModeText(systemData.controlMode));
-
-// Aktuelle Ãœbersetzung aus config.h (GEAR_RATIOS) auslesen
-float currentRatio = 1.0f;
-if (systemData.currentGear >= 1 && systemData.currentGear <= (uint32_t)GEAR_COUNT)
-{
-currentRatio = GEAR_RATIOS[systemData.currentGear - 1];
-}
-snprintf(buf, sizeof(buf), "%lu / %ld (%.2f)", systemData.currentGear, GEAR_COUNT, currentRatio);
-addItem(col2, "Gang (Uebers.)", buf);
-snprintf(buf, sizeof(buf), "%.2f Nm", systemData.targetTorqueNm);
-addItem(col2, "Torque (Soll)", buf);
-snprintf(buf, sizeof(buf), "%lu Inkr", gpioData.actualMotorPosition);
-addItem(col2, "MotorIstPos", buf);
-snprintf(buf, sizeof(buf), "%lu Inkr", gpioData.targetMotorPosition);
-addItem(col2, "MotorSollPos", buf);
-const char *dirText = "still";
-if (gpioData.currentMotorState != MotorState::STOPPED)
-{
-dirText = gpioData.activeDirectionPos ? "rechts (+)" : "links (-)";
-}
-addItem(col2, "MotorRichtung", dirText);
-addItem(col2, "MotorRampe", getMotorStateText(gpioData.currentMotorState));
-snprintf(buf, sizeof(buf), "%s", gpioData.referenceSwitchPressed ? "AKTIV (1)" : "frei (0)");
-addItem(col2, "RefSwitch", buf);
-col1 += "]";
-col2 += "]";
-server.send(200, "application/json", "{\"col1\":" + col1 + ",\"col2\":" + col2 + "}");
-}
-void handleSimUpdate()
-{
-if (server.hasArg("active")) webSimActive = (server.arg("active").toInt() == 1);
-if (server.hasArg("rpm")) webSimCadence = server.arg("rpm").toInt();
-if (server.hasArg("slope")) webSimSlope = server.arg("slope").toFloat();
-if (webSimActive)
-{
-rxTargetSlope = webSimSlope;
-rxControlMode = 1;
-}
-else
-{
-rxControlMode = 0;
-}
-server.send(200, "text/plain", "OK");
-}
-void handleAction()
-{
-if (!server.hasArg("cmd"))
-{
-server.send(400, "text/plain", "Missing cmd");
-return;
-}
-String cmd = server.arg("cmd");
-if (cmd == "ref")
-{
-// Referenzschalter fÃ¼r 300ms aktivieren & IstPos = 0 setzen
-webSimRefTriggerUntil = millis() + 300;
-gpioData.actualMotorPosition = 0;
-gpioData.referenceSwitchPressed = true;
-}
-else if (cmd == "gear_up")
-{
-if (systemData.currentGear < (uint32_t)GEAR_COUNT)
-{
-systemData.currentGear++;
-}
-}
-else if (cmd == "gear_down")
-{
-if (systemData.currentGear > 1)
-{
-systemData.currentGear--;
-}
-}
-server.send(200, "text/plain", "OK");
-}
 void WebDashboard_init()
 {
-if (WiFi.status() != WL_CONNECTED)
-{
-WiFi.disconnect(true);
-delay(100);
-WiFi.mode(WIFI_AP);
+  server.on("/", handleRoot);
+  server.on("/data", handleData);
+  server.on("/mode", handleMode);
+  server.on("/resetpos", HTTP_GET, handleResetPos);
+  server.begin();
+  Serial.println("-> Web-Dashboard aktiv auf Port 80.");
 }
-else
-{
-WiFi.mode(WIFI_AP_STA);
-}
-WiFi.softAP("DIY-Smartbike", "12345678", 6, 0, 4);
-server.on("/", HTTP_GET, []() {
-server.send_P(200, "text/html", INDEX_HTML);
-});
-server.on("/data", HTTP_GET, handleMatrixData);
-server.on("/sim", HTTP_GET, handleSimUpdate);
-server.on("/action", HTTP_GET, handleAction);
-server.begin();
-}
-void handleWebDashboard()
-{
-server.handleClient();
-}
+
+void handleWebDashboard() { server.handleClient(); }
 
 
 

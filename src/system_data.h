@@ -10,10 +10,11 @@ const int32_t HR_BUFFER_SIZE = 10;
 
 // Die sprechenden Betriebsmodi des Smartbikes
 enum class OpMode : int32_t {
-  HOMING = 0, // Referenzfahrt nach dem Start
-  MANUAL = 1, // Manueller Modus über Gangschaltung
-  PULS = 2,   // Puls-Training (Cardio-Modus)
-  SIMU = 3    // Interaktive Strecken-Simulation (Kinomap)
+  LISTEN = 0, // Mithör-Modus: GPIO 1 & 2 aus, ET6-Display regelt Motor
+  HOMING = 1, // Referenzfahrt nach dem Start
+  MANUAL = 2, // Manueller Modus über Gangschaltung
+  PULS = 3,   // Puls-Training (Cardio-Modus)
+  SIMU = 4    // Interaktive Strecken-Simulation (Webseite / Handy)
 };
 
 // Zustände für die sanfte 100ms-Motor-Rampe
@@ -55,12 +56,23 @@ struct PulsGurtData
 // ==============================================================================
 struct GPIOHardwareData
 {
+  // Live-Zustände der Outputs
+  bool motorPosOutputActive; // Zustand von GPIO 1 (PWM > 0)
+  bool motorNegOutputActive; // Zustand von GPIO 2 (PWM > 0)
+  
   // Live-Zustände der physikalischen Pins (Wichtig für Diagnose und Logik)
+  bool motorDriveNegActive;    // Zustand von GPIO 3 (Motor fährt negativ)
   bool cadenceRawPulse;        // Momentaner Zustand von GPIO 10 (Reed-Sensor)
   bool encoderRawPulse;        // Momentaner Zustand von GPIO 11 (Motor-Inkrementalgeber)
   bool referenceSwitchPressed; // Momentaner Zustand von GPIO 12 (Referenzschalter, entprellt/aktiviert)
+  bool reserve13Active;        // Momentaner Zustand von GPIO 13
+
+  // Latching-Speicher für GPIO 13 ("jemals Ein / jemals Aus")
+  bool reserve13EverOn;
+  bool reserve13EverOff;
+  
   bool pedalPulseDetected; // Signalisiert, dass ein Kurbel-Umdrehungs-Impuls erkannt wurde (ISR-Trigger)
-  uint32_t actualMotorPosition; // Aktuell gezählte Schrittzahl des Inkrementalgebers (Ist-Wert)
+  int32_t actualMotorPosition; // Aktuell gezählte Schrittzahl des Inkrementalgebers (Ist-Wert)
   uint32_t targetMotorPosition; // Anzufahrende Ziel-Schrittzahl des Stellmotors (Soll-Wert)
   uint32_t lastGearChangeTime;
 

@@ -8,7 +8,7 @@ lila Ader           -> +11.5V Spannungsversorgung
 dunkelblaue Ader    -> Motor negativ (GPIO 2 über DRV8833 Out1)
 gruene Ader          -> Motor positiv (GPIO 1 über DRV8833 Out2)
 gelbe Ader          -> Inkrementalgeber (GPIO 11)
-orange Ader         -> ???
+orange Ader         -> Spannungsversorgung Inkrementalgeber (GPIO 13)
 rote Ader           -> Referenzzschalter INkrementalgeber
 braune Ader         -> Ground Spannungsversorgung
 schwarze Ader       -> Reed-Schalter für Kadenzmessung
@@ -17,11 +17,11 @@ schwarze Ader       -> Reed-Schalter für Kadenzmessung
 // GPIO Pins left
 #define MOTOR_POS_PIN 1    // (ADC1 CH0) Output-Pin fuer Motorrichtung positiv
 #define MOTOR_NEG_PIN 2    // (ADC1 CH1) Output-Pin fuer Motorrichtung negativ
-#define RESERVE_PIN_3 3    // (ADC1 CH2)
-#define KADENCE_PIN 10     // (SPI2 CS)  Input-Pin fuer Kadenz-Messung
-#define INKREMENTAL_PIN 11 // (SPI2 D)   Input-Pin fuer Inkrementalgeber-Messung
-#define REFERENCE_PIN 12   // (SPI2 CLK) Input-Pin fue Inkrementalgeber-Referenz
-#define RESERVE_PIN_13 13  // (SPI2 Q)
+#define MOTOR_DRIVE_NEG_PIN 3// (ADC1 CH2) Input-Pin: Motor faehrt negativ (ET6/DRV)
+#define INKREMENTAL_PIN 10 // (SPI2 D)   Input-Pin fuer Inkrementalgeber-Messung
+#define KADENCE_PIN 11     // (SPI2 CS)  Input-Pin fuer Kadenz-Messung
+#define REFERENCE_PIN 12       // (SPI2 CLK) Input-Pin fuer Inkrementalgeber-Referenz
+#define SUPPLY_ENCODER_PIN 13  // (SPI2 Q)   Input/Output-Pin: Versorgung Inkrementalgeber
 
 // GPIO Pins right
 #define PIN_UART_TX 43    // (UART2 Tx)

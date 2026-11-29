@@ -14,7 +14,7 @@ void main_prg()
 
   // 3. Outputs schreiben -> setOutputs.cpp
   setGPIOOutputs();
-  simulateMotorHardware();
+  // simulateMotorHardware();
   // setWebOutputs();
 
   // 4. Diagnose ausgeben -> diag_Display.cpp

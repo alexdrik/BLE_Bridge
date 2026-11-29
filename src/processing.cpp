@@ -8,7 +8,8 @@ void calcCtrlMode()
   uint32_t nowMs = millis();
 
   // Solange Homing aktiv ist, Modus nicht überschreiben
-  if (systemData.controlMode == OpMode::HOMING)
+    if (systemData.controlMode == OpMode::LISTEN ||
+        systemData.controlMode == OpMode::HOMING)
     {
       return;
     }

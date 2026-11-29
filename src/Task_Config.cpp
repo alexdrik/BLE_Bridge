@@ -13,6 +13,7 @@ Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore* |
 Get-Content Gesamter_Code.txt | Set-Clipboard 
 
 todo:
+simulationsmodus für DC-Motor einbauen
 Code umbauen auf: "float calculatePower(float slope, float speed, float weight);" 
 Spaghetti-Code entflechten und Datenfluß sauberer darstellen 
 Debugging über WLAN Hotspot definieren und ausgeben 

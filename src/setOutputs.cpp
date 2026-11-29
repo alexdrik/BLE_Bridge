@@ -6,6 +6,11 @@
 // Hilfsfunktion: Setzt die PWM-Geschwindigkeit mit einer linearen 100ms-Rampe
 void driveMotorPWM(bool forward, bool stopRequest)
 {
+  return;
+}
+
+void driveMotorPWM2(bool forward, bool stopRequest)
+{
   uint32_t elapsed = millis() - gpioData.motorStateStartTime;
   uint32_t duty = 0;
 
@@ -88,6 +93,18 @@ void setGPIOOutputs()
     finalTarget = MOTOR_ABSPOS[0];
   if (finalTarget > MOTOR_ABSPOS[MOTOR_POS_COUNT - 1])
     finalTarget = MOTOR_ABSPOS[MOTOR_POS_COUNT - 1];
+
+  
+  // Im LISTEN-Modus übernimmt das ET6-Display -> ESP-Ausgänge abschalten!
+  if (systemData.controlMode == OpMode::LISTEN)
+    {
+      ledcWrite(MOTOR_POS_PIN, 0);
+      ledcWrite(MOTOR_NEG_PIN, 0);
+      gpioData.motorPosOutputActive = false;
+      gpioData.motorNegOutputActive = false;
+      gpioData.currentMotorState = MotorState::STOPPED;
+      return;
+    }
 
   // --- FALL 1: Referenzfahrt (Homing) ---
   if (systemData.controlMode == OpMode::HOMING)

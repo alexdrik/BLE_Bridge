@@ -1,10 +1,12 @@
 #include "config.h"
 #include "modules.h"
 #include "system_data.h"
+#include <Arduino.h>
 #include <WebServer.h>
-#include <WiFi.h>
 
-WebServer server(80);
+extern volatile int32_t isrEncoderCount;
+
+static WebServer server(80);
 
 // clang-format off
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
@@ -13,424 +15,328 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DIY-Smartbike Cockpit</title>
+  <title>DIY-Smartbike Diagnose</title>
   <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background-color: #0b0e11;
-      color: #e2e8f0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      margin: 0;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      max-width: 720px;
+      margin: 0 auto;
     }
-    h2, h3 {
-      margin: 0 0 12px 0;
-      color: #38bdf8;
-      width: 100%;
-      max-width: 900px;
-      border-bottom: 1px solid #1e293b;
-      padding-bottom: 6px;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-      gap: 12px;
-      width: 100%;
-      max-width: 900px;
-      margin-bottom: 18px;
-    }
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      background-color: #131820;
-      border-radius: 8px;
-      overflow: hidden;
-      border: 1px solid #1e293b;
-    }
-    th {
-      background-color: #1e293b;
-      color: #94a3b8;
-      text-align: left;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      text-transform: uppercase;
-    }
-    td {
-      border-bottom: 1px solid #1e293b;
-      padding: 9px 12px;
-      font-size: 0.95rem;
-    }
-    td.val {
-      font-family: 'Courier New', Courier, monospace;
-      font-weight: bold;
-      color: #4ade80;
-      text-align: right;
-      font-size: 1.05rem;
-    }
-    td.disc {
-      color: #f87171;
-    }
-    .sim-box {
-      width: 100%;
-      max-width: 876px;
-      border: 1px solid #1e293b;
-      background-color: #131820;
-      padding: 14px;
-      border-radius: 8px;
-    }
-    .control-row {
-      margin: 12px 0;
-      display: flex;
-      flex-direction: column;
-    }
-    label {
+    header {
       display: flex;
       justify-content: space-between;
-      margin-bottom: 6px;
-      font-weight:600;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
     }
-    input[type=range] {
-      width: 100%;
-      accent-color: #38bdf8;
-      height: 24px;
+    header h1 { font-size: 1.25rem; font-weight: 700; color: var(--accent); }
+    .mode-badge {
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--accent);
     }
-    .toggle-row {
+
+    /* 4 Modus-Schalter */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .mode-btn {
+      padding: 12px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+    }
+    .mode-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    /* GPIO-Liste */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .gpio-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 11px 12px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      gap: 10px;
+    }
+    .gpio-row:last-child { margin-bottom: 0; }
+    .gpio-name { font-weight: 600; font-size: 0.95rem; }
+    .gpio-right {
       display: flex;
       align-items: center;
       gap: 10px;
-      font-size: 1.05rem;
-      margin-bottom: 12px;
+      text-align: right;
     }
-    input[type=checkbox] {
-      width: 22px;
-      height: 22px;
-      accent-color: #38bdf8;
+    .gpio-extra {
+      font-size: 0.85rem;
+      color: var(--accent);
+      font-weight: 600;
     }
-    .btn-row {
-      display: flex;
-      gap: 10px;
-      margin-top: 14px;
-      flex-wrap: wrap;
+    .pill {
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      min-width: 58px;
+      text-align: center;
     }
-    button {
-      background-color: #1e293b;
-      color: #38bdf8;
-      border: 1px solid #38bdf8;
-      padding: 10px 16px;
-      border-radius: 6px;
-      font-size: 0.95rem;
-      font-weight: bold;
-      cursor: pointer;
-      flex: 1;
-      min-width: 120px;
+    .pill.on {
+      background: rgba(34, 197, 94, 0.2);
+      color: var(--green);
+      border: 1px solid var(--green);
     }
-    button:active {
-      background-color: #38bdf8;
-      color: #0b0e11;
-    }
-    button.ref-btn {
-      border-color: #f59e0b;
-      color: #fbbf24;
-    }
-    button.ref-btn:active {
-      background-color: #f59e0b;
-      color: #0b0e11;
-    }
-    .status {
-      margin-top: 10px;
-      font-size: 0.8rem;
-      color: #64748b;
+    .pill.off {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--red);
+      border: 1px solid var(--red);
     }
   </style>
 </head>
 <body>
-  <h2>DIY-SMARTBIKE LIVE-TELEMETRIE</h2>
-  <div class="grid">
-    <table>
-      <thead><tr><th>Sensor / App</th><th style="text-align:right">Wert</th></tr></thead>
-      <tbody id="col1"></tbody>
-    </table>
-    <table>
-      <thead><tr><th>Antrieb / Motor</th><th style="text-align:right">Wert</th></tr></thead>
-      <tbody id="col2"></tbody>
-    </table>
+
+  <header>
+    <h1>DIY-Smartbike</h1>
+    <span class="mode-badge" id="hdr-mode">LISTEN</span>
+  </header>
+
+  <!-- 4 MODUS-SCHALTER -->
+  <div class="mode-grid">
+    <button class="mode-btn active" id="btn-listen" onclick="setMode('listen')">Listen</button>
+    <button class="mode-btn" id="btn-manual" disabled title="Kommt später">Manual</button>
+    <button class="mode-btn" id="btn-puls" disabled title="Kommt später">Puls</button>
+    <button class="mode-btn" id="btn-simu" onclick="resetPos()">Pos = 0</button>
   </div>
 
-  <div class="sim-box">
-    <h3>SCHREIBTISCH-SIMULATION</h3>
-    <div class="toggle-row">
-      <input type="checkbox" id="simActive" onchange="sendSim()">
-      <label for="simActive" style="margin:0">Simulation aktiv (Sensoren + virtueller Motor)</label>
+  <!-- GPIO-ZUSTÄNDE -->
+  <div class="card">
+    <h2>GPIO Live-Status &amp; Signale</h2>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Motor positiv (GPIO 1)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g1">Aus</span>
+      </div>
     </div>
 
-    <div class="control-row">
-      <label><span>Kadenz:</span><span id="rpmVal">85 RPM</span></label>
-      <input type="range" id="rpm" min="0" max="140" value="85" oninput="updateLabels()" onchange="sendSim()">
+    <div class="gpio-row">
+      <span class="gpio-name">Motor negativ (GPIO 2)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g2">Aus</span>
+      </div>
     </div>
 
-    <div class="control-row">
-      <label><span>Steigung:</span><span id="slopeVal">0.0 %</span></label>
-      <input type="range" id="slope" min="-10" max="20" step="0.5" value="0" oninput="updateLabels()" onchange="sendSim()">
+    <div class="gpio-row">
+      <span class="gpio-name">Motor fährt negativ (GPIO 3)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g3">Aus</span>
+      </div>
     </div>
 
-    <div class="btn-row">
-      <button onclick="sendAction('gear_down')">Gang -</button>
-      <button onclick="sendAction('gear_up')">Gang +</button>
-      <button class="ref-btn" onclick="sendAction('ref')">Referenz-Schalter (IstPos = 0)</button>
+    <div class="gpio-row">
+      <span class="gpio-name">Inkremental (GPIO 10)</span>
+      <div class="gpio-right">
+        <span class="gpio-extra" id="val-pos">Pos: 0</span>
+        <span class="pill off" id="g10">Aus</span>
+      </div>
     </div>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Kadenz (GPIO 11)</span>
+      <div class="gpio-right">
+        <span class="gpio-extra" id="val-cad">0 rpm</span>
+        <span class="pill off" id="g11">Aus</span>
+      </div>
+    </div>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Referenz (GPIO 12)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g12">Aus</span>
+      </div>
+    </div>
+
+    <div class="gpio-row">
+      <span class="gpio-name">Encoder-Versorgung (GPIO 13)</span>
+      <div class="gpio-right">
+        <span class="pill off" id="g13">Aus</span>
+      </div>
+    </div>
+  
   </div>
-
-  <div class="status" id="status">Verbinde...</div>
 
   <script>
-    function updateLabels() {
-      document.getElementById('rpmVal').textContent = document.getElementById('rpm').value + ' RPM';
-      document.getElementById('slopeVal').textContent = parseFloat(document.getElementById('slope').value).toFixed(1) + ' %';
+    function resetPos() {
+      fetch('/resetpos').then(() => fetchData());
+    }
+      
+    function setPill(id, isOn) {
+      const el = document.getElementById(id);
+      el.textContent = isOn ? 'Ein' : 'Aus';
+      el.className = 'pill ' + (isOn ? 'on' : 'off');
     }
 
-    async function sendSim() {
-      updateLabels();
-      const active = document.getElementById('simActive').checked ? 1 : 0;
-      const rpm = document.getElementById('rpm').value;
-      const slope = document.getElementById('slope').value;
-      await fetch(`/sim?active=${active}&rpm=${rpm}&slope=${slope}`);
+    function setMode(mode) {
+      fetch('/mode?set=' + mode);
     }
 
-    async function sendAction(cmd) {
-      await fetch(`/action?cmd=${cmd}`);
-      updateMatrix();
-    }
-
-    function renderRows(items) {
-      return items.map(item => {
-        const isDisc = item.includes('Disc');
-        return `<tr><td>${item}</td><td class="val ${isDisc ? 'disc' : ''}">${item}</td></tr>`;
-      }).join('');
-    }
-
-    async function updateMatrix() {
+    async function fetchData() {
       try {
         const res = await fetch('/data');
-        const data = await res.json();
-        document.getElementById('col1').innerHTML = renderRows(data.col1);
-        document.getElementById('col2').innerHTML = renderRows(data.col2);
-        document.getElementById('status').textContent = 'Live-Update aktiv (' + new Date().toLocaleTimeString() + ')';
-      } catch (e) {
-        document.getElementById('status').textContent = 'Verbindung unterbrochen...';
-      }
+        const d = await res.json();
+
+        document.getElementById('hdr-mode').textContent = d.mode;
+        document.getElementById('btn-listen').classList.toggle('active', d.mode === 'LISTEN');
+
+        setPill('g1', d.g1);
+        setPill('g2', d.g2);
+        setPill('g3', d.g3);
+        setPill('g10', d.g10);
+        setPill('g11', d.g11);
+        setPill('g12', d.g12);
+        setPill('g13', d.g13);
+
+        document.getElementById('val-cad').textContent = d.cadence + ' rpm';
+        document.getElementById('val-pos').textContent = 'Pos: ' + d.posAct;
+
+      } catch (e) {}
     }
-    setInterval(updateMatrix, 300);
-    updateMatrix();
+
+    setInterval(fetchData, 200);
+    fetchData();
   </script>
 </body>
 </html>
 )rawliteral";
 // clang-format on
 
-
-// Virtueller Stellmotor & Referenzschalter (wird alle 10ms in main_prg aufgerufen)
-void simulateMotorHardware()
+static const char *modeToString(OpMode m)
 {
-  if (!webSimActive) return;
-
-  // 1. Wenn der Referenz-Button geklickt wurde, Endschalter für 300ms betätigen & IstPos nullen
-  if (webSimRefTriggerUntil > millis())
+  switch (m)
     {
-      gpioData.referenceSwitchPressed = true;
-      gpioData.actualMotorPosition = 0;
-      return;
-    }
-  else
-    {
-      gpioData.referenceSwitchPressed = false;
-    }
-
-  // 2. Motorbewegung simulieren (alle 20ms ein Inkrement in die aktive Drehrichtung)
-  static uint32_t lastStepTime = 0;
-  if (gpioData.currentMotorState != MotorState::STOPPED && (millis() - lastStepTime >= 20))
-    {
-      lastStepTime = millis();
-      if (gpioData.activeDirectionPos)
-        {
-          // Motor + -> IstPos steigt
-          if (gpioData.actualMotorPosition < 750)
-            {
-              gpioData.actualMotorPosition++;
-            }
-        }
-      else
-        {
-          // Motor - -> IstPos sinkt
-          if (gpioData.actualMotorPosition > 0)
-            {
-              gpioData.actualMotorPosition--;
-            }
-        }
+      case OpMode::LISTEN:
+        return "LISTEN";
+      case OpMode::HOMING:
+        return "HOMING";
+      case OpMode::MANUAL:
+        return "MANUAL";
+      case OpMode::PULS:
+        return "PULS";
+      case OpMode::SIMU:
+        return "SIMU";
+      default:
+        return "UNKNOWN";
     }
 }
 
-const char *getOpModeText(OpMode mode)
+void handleRoot() { server.send_P(200, "text/html", INDEX_HTML); }
+
+void handleData()
 {
-  switch (mode)
-    {
-      case OpMode::HOMING: return "Homing";
-      case OpMode::MANUAL: return "Manual";
-      case OpMode::PULS:   return "Puls";
-      case OpMode::SIMU:   return "Simu";
-      default:             return "Unbekannt";
-    }
+  char json[512];
+  snprintf(json, sizeof(json),
+           "{"
+           "\"mode\":\"%s\","
+           "\"g1\":%s,"
+           "\"g2\":%s,"
+           "\"g3\":%s,"
+           "\"g10\":%s,"
+           "\"g11\":%s,"
+           "\"g12\":%s,"
+           "\"g13\":%s,"
+           "\"cadence\":%ld,"
+           "\"posAct\":%ld"
+           "}",
+           modeToString(systemData.controlMode),
+           gpioData.motorPosOutputActive ? "true" : "false",
+           gpioData.motorNegOutputActive ? "true" : "false",
+           gpioData.motorDriveNegActive ? "true" : "false",
+           gpioData.encoderRawPulse ? "true" : "false",   // g10 = GPIO 10 (INKREMENTAL_PIN)
+           gpioData.cadenceRawPulse ? "true" : "false",   // g11 = GPIO 11 (KADENCE_PIN)
+           gpioData.referenceSwitchPressed ? "true" : "false", // g12 = GPIO 12 (REFERENCE_PIN)
+           gpioData.reserve13Active ? "true" : "false",    
+           (long)systemData.cadenceRPM,
+           (long)gpioData.actualMotorPosition);
+
+  server.send(200, "application/json", json);
 }
 
-const char *getMotorStateText(MotorState state)
+void handleResetPos()
 {
-  switch (state)
-    {
-      case MotorState::STOPPED:  return "STOP";
-      case MotorState::ACCEL:    return "ACCEL";
-      case MotorState::RUNNING:  return "RUN";
-      case MotorState::DECEL:    return "DECEL";
-      case MotorState::BACKLASH: return "BACKLASH";
-      default:                   return "?";
-    }
-}
-
-void handleMatrixData()
-{
-  char buf[64];
-  String col1 = "[";
-  String col2 = "[";
-
-  auto addItem = [](String &arr, const char *name, const char *val) {
-    if (arr.length() > 1) arr += ",";
-    arr += "[\"" + String(name) + "\",\"" + String(val) + "\"]";
-  };
-
-  // --- LINKE TABELLE: Sensoren, App & Fahrphysik ---
-  if (pulsGurtData.hrSensorConnected)
-    snprintf(buf, sizeof(buf), "%lu bpm (Avg %lu)", pulsGurtData.heartRateBPM, pulsGurtData.heartRateAverage);
-  else
-    snprintf(buf, sizeof(buf), "Disc (%ld bpm)", systemData.heartRateBPM);
-  addItem(col1, "Puls", buf);
-
-  snprintf(buf, sizeof(buf), "%lu %%", pulsGurtData.batteryPercent);
-  addItem(col1, "PulsBat", buf);
-
-    if (webData.simActive)
-    snprintf(buf, sizeof(buf), "Aktiv (%.1f %%)", webData.targetSlope);
-  else
-    snprintf(buf, sizeof(buf), "Inaktiv (%.1f %%)", webData.targetSlope);
-  addItem(col1, "Steigung", buf);
-
-
-  snprintf(buf, sizeof(buf), "%s", gpioData.cadenceRawPulse ? "HIGH (1)" : "LOW (0)");
-  addItem(col1, "Kadenz Pin", buf);
-
-  snprintf(buf, sizeof(buf), "%ld RPM", systemData.cadenceRPM);
-  addItem(col1, "Kadenz", buf);
-
-  snprintf(buf, sizeof(buf), "%.1f km/h", systemData.speedKmH);
-  addItem(col1, "Geschwindigkeit", buf);
-
-  snprintf(buf, sizeof(buf), "%lu W (Soll %lu W)", systemData.currentPowerWatt, systemData.targetPowerWatt);
-  addItem(col1, "Leistung", buf);
-
-  snprintf(buf, sizeof(buf), "%.2f km", systemData.distanceMillimeters / 1000000.0f);
-  addItem(col1, "Distanz", buf);
-
-  // --- RECHTE TABELLE: Modus, Gang & Stellmotor ---
-  addItem(col2, "OpMode", getOpModeText(systemData.controlMode));
-
-// Aktuelle Übersetzung aus config.h (GEAR_RATIOS) auslesen
-float currentRatio = 1.0f;
-if (systemData.currentGear >= 1 && systemData.currentGear <= (uint32_t)GEAR_COUNT)
-{
-currentRatio = GEAR_RATIOS[systemData.currentGear - 1];
-}
-snprintf(buf, sizeof(buf), "%lu / %ld (%.2f)", systemData.currentGear, GEAR_COUNT, currentRatio);
-addItem(col2, "Gang (Uebers.)", buf);
-snprintf(buf, sizeof(buf), "%.2f Nm", systemData.targetTorqueNm);
-addItem(col2, "Torque (Soll)", buf);
-snprintf(buf, sizeof(buf), "%lu Inkr", gpioData.actualMotorPosition);
-addItem(col2, "MotorIstPos", buf);
-snprintf(buf, sizeof(buf), "%lu Inkr", gpioData.targetMotorPosition);
-addItem(col2, "MotorSollPos", buf);
-const char *dirText = "still";
-if (gpioData.currentMotorState != MotorState::STOPPED)
-{
-dirText = gpioData.activeDirectionPos ? "rechts (+)" : "links (-)";
-}
-addItem(col2, "MotorRichtung", dirText);
-addItem(col2, "MotorRampe", getMotorStateText(gpioData.currentMotorState));
-snprintf(buf, sizeof(buf), "%s", gpioData.referenceSwitchPressed ? "AKTIV (1)" : "frei (0)");
-addItem(col2, "RefSwitch", buf);
-col1 += "]";
-col2 += "]";
-server.send(200, "application/json", "{\"col1\":" + col1 + ",\"col2\":" + col2 + "}");
-}
-void handleSimUpdate()
-{
-  if (server.hasArg("active")) webSimActive = (server.arg("active").toInt() == 1);
-  if (server.hasArg("rpm")) webSimCadence = server.arg("rpm").toInt();
-  if (server.hasArg("slope")) webSimSlope = server.arg("slope").toFloat();
+  isrEncoderCount = 0;
+  gpioData.actualMotorPosition = 0;
   server.send(200, "text/plain", "OK");
 }
 
-void handleAction()
+void handleMode()
 {
-if (!server.hasArg("cmd"))
-{
-server.send(400, "text/plain", "Missing cmd");
-return;
-}
-String cmd = server.arg("cmd");
-if (cmd == "ref")
-{
-// Referenzschalter für 300ms aktivieren & IstPos = 0 setzen
-webSimRefTriggerUntil = millis() + 300;
-gpioData.actualMotorPosition = 0;
-gpioData.referenceSwitchPressed = true;
-}
-else if (cmd == "gear_up")
-{
-if (systemData.currentGear < (uint32_t)GEAR_COUNT)
-{
-systemData.currentGear++;
-}
-}
-else if (cmd == "gear_down")
-{
-if (systemData.currentGear > 1)
-{
-systemData.currentGear--;
-}
-server.send(200, "text/plain", "OK");
-}
+  if (server.hasArg("set"))
+    {
+      String m = server.arg("set");
+      if (m == "listen")
+        {
+          systemData.controlMode = OpMode::LISTEN;
+        }
+      // Manual, Puls und Simu sind vorerst gesperrt und folgen später
+    }
+  server.send(200, "text/plain", "OK");
 }
 
 void WebDashboard_init()
 {
-if (WiFi.status() != WL_CONNECTED)
-{
-WiFi.disconnect(true);
-delay(100);
-WiFi.mode(WIFI_AP);
+  server.on("/", handleRoot);
+  server.on("/data", handleData);
+  server.on("/mode", handleMode);
+  server.on("/resetpos", HTTP_GET, handleResetPos);
+  server.begin();
+  Serial.println("-> Web-Dashboard aktiv auf Port 80.");
 }
-else
-{
-WiFi.mode(WIFI_AP_STA);
-}
-WiFi.softAP("DIY-Smartbike", "12345678", 6, 0, 4);
-server.on("/", HTTP_GET, []() {
-server.send_P(200, "text/html", INDEX_HTML);
-});
-server.on("/data", HTTP_GET, handleMatrixData);
-server.on("/sim", HTTP_GET, handleSimUpdate);
-server.on("/action", HTTP_GET, handleAction);
-server.begin();
-}
-void handleWebDashboard()
-{
-server.handleClient();
-}
+
+void handleWebDashboard() { server.handleClient(); }

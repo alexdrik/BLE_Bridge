@@ -178,9 +178,11 @@ void ESP_init()
   digitalWrite(PIN_LCD_BL, LOW);
 
   // 1. GPIO Pins konfigurieren (Mit internen Pull-Ups)
+  pinMode(MOTOR_DRIVE_NEG_PIN, INPUT_PULLUP);
   pinMode(KADENCE_PIN, INPUT_PULLUP);
   pinMode(INKREMENTAL_PIN, INPUT_PULLUP);
   pinMode(REFERENCE_PIN, INPUT_PULLUP);
+  pinMode(SUPPLY_ENCODER_PIN, INPUT_PULLUP); // Im LISTEN-Modus zunächst Eingang
 
   // Pins für Gangschaltung und Menü
   pinMode(GEAR_PLUS, INPUT_PULLUP);
@@ -191,17 +193,24 @@ void ESP_init()
   // DRV8833 PWM Pins an die Hardware-Kanäle koppeln
   ledcAttach(MOTOR_POS_PIN, PWM_FREQ, PWM_RES_BITS);
   ledcAttach(MOTOR_NEG_PIN, PWM_FREQ, PWM_RES_BITS);
+  ledcWrite(MOTOR_POS_PIN, 0);
+  ledcWrite(MOTOR_NEG_PIN, 0);
 
   // 2. Hardware-Interrupts aktivieren
-  attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, RISING);
-  attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, RISING);
-  attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, RISING);
+  attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, FALLING);
+  attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
+attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, FALLING);
 
   // 3. Systemdaten-Modell initialisieren
   systemData.cadenceRPM = 0;
   systemData.heartRateBPM = 0;
-  systemData.controlMode = OpMode::HOMING;
-  
+  systemData.controlMode = OpMode::LISTEN;
+
+  gpioData.motorPosOutputActive = false;
+  gpioData.motorNegOutputActive = false;
+  gpioData.reserve13EverOn = false;
+  gpioData.reserve13EverOff = false;
+
   gpioData.pedalPulseDetected = false;
   systemData.currentGear = 4;
   systemData.speedKmH = 0.0f;
@@ -235,31 +244,21 @@ void ESP_init()
 
 void WLAN_init()
 {
-  Serial.println("--- [2] WLAN-Verbindung gestartet ---");
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid, password);
+  Serial.println("--- Starte eigenen WLAN-Hotspot (AP) ---");
+  WiFi.mode(WIFI_AP);
 
-  // Wir warten im Setup maximal 10 Sekunden auf das WLAN,
-  // damit das Ergometer zur Not auch ohne WLAN normal startet.
-  uint32_t attempt = 0;
-  while (WiFi.status() != WL_CONNECTED && attempt < 20)
+  // WLAN-Name: "DIY-Smartbike", Passwort: mindestens 8 Zeichen (z. B. "smartbike123")
+  bool apStarted = WiFi.softAP("DIY-Smartbike", "smartbike123");
+
+  if (apStarted)
     {
-      delay(500);
-      Serial.print(".");
-      attempt++;
-    }
+      Serial.println("-> Hotspot 'DIY-Smartbike' erfolgreich gestartet!");
+      Serial.print("-> Dashboard erreichbar unter: http://");
+      Serial.println(WiFi.softAPIP()); // Standard: 192.168.4.1
 
-  if (WiFi.status() == WL_CONNECTED)
-    {
-      Serial.println("\n-> WLAN erfolgreich verbunden!");
-      Serial.print("-> IP-Adresse: ");
-      Serial.println(WiFi.localIP());
-
-      // ==========================================
-      // ARDUINO OTA (Over-the-Air) INITIALISIERUNG
-      // ==========================================
-      ArduinoOTA.setHostname("esp32-ergometer"); // Name, der im VS Code Port-Menü erscheint
-      ArduinoOTA.setPassword("ergometer123"); // Optionales Passwort zur Sicherheit beim Flashen
+      // Kabellose Updates (OTA) funktionieren auch direkt über den Hotspot
+      ArduinoOTA.setHostname("esp32-ergometer");
+      ArduinoOTA.setPassword("ergometer123");
 
       ArduinoOTA.onStart(
           []() { Serial.println("Start des kabellosen Updates..."); });
@@ -276,11 +275,11 @@ void WLAN_init()
           [](ota_error_t error) { Serial.printf("Fehler [%u]: ", error); });
 
       ArduinoOTA.begin();
-      Serial.println("-> OTA-Funk-Updates sind bereit!");
+      Serial.println("-> OTA-Funk-Updates über Hotspot bereit!");
     }
   else
     {
-      Serial.println("\n-> WLAN-Timeout! Starte Ergometer im Offline-Modus.");
+      Serial.println("-> Fehler beim Starten des Hotspots!");
     }
 }
 
@@ -293,8 +292,5 @@ void Bluetooth_init()
 
 void handleWlanOTA()
 {
-  if (WiFi.status() == WL_CONNECTED)
-    {
       ArduinoOTA.handle();
-    }
 }
