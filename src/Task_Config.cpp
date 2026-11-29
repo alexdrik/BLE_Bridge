@@ -9,7 +9,7 @@ void wirelessConnectivityLoop(void *pvParameters);
 void handleHeartRateConnection();
 
 /*
-Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore*, .pio*, secrets.h | ForEach-Object {Write-Output "==============================================================================`nFILE:$($_.FullName)`n==============================================================================`n"; Get-Content $_.FullName; Write-Output "`n`n" } | Out-File -FilePath "Gesamter_Code.txt" -Encoding utf8 
+Get-ChildItem -Recurse -Include *.cpp, *.h, *.ino -Exclude .git*, *.gitignore*, .pio* | ForEach-Object {Write-Output "==============================================================================`nFILE:$($_.FullName)`n==============================================================================`n"; Get-Content $_.FullName; Write-Output "`n`n" } | Out-File -FilePath "Gesamter_Code.txt" -Encoding utf8 
 Get-Content Gesamter_Code.txt | Set-Clipboard 
 
 todo:

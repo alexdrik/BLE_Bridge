@@ -1,12 +1,14 @@
 #include "config.h"
 #include "modules.h"
 #include <ESPmDNS.h>
-#include "secrets.h"
+//#include "secrets.h"
 #include "system_data.h"
 #include <ArduinoOTA.h>
 #include <NimBLEDevice.h>
 #include <WiFi.h>
 #include <Preferences.h>
+#include "driver/gpio.h"
+#include "driver/gpio_filter.h"
 
 static NimBLEUUID hrServiceUUID("180D");
 static NimBLEUUID hrCharUUID("2A37");
@@ -17,6 +19,19 @@ static NimBLEAdvertisedDevice myDevice;
 static bool hasDevice = false;
 static NimBLEClient *pClient = nullptr;
 static bool doConnect = false;
+
+static void enableHardwareGlitchFilter(uint8_t pin)
+{
+  gpio_glitch_filter_handle_t filter_handle = NULL;
+  gpio_pin_glitch_filter_config_t filter_config = {
+      .clk_src = GLITCH_FILTER_CLK_SRC_DEFAULT,
+      .gpio_num = (gpio_num_t)pin,
+  };
+  if (gpio_new_pin_glitch_filter(&filter_config, &filter_handle) == ESP_OK)
+    {
+      gpio_glitch_filter_enable(filter_handle);
+    }
+}
 
 static void hrNotifyCallback(NimBLERemoteCharacteristic *pBLERemoteCharacteristic,
                              uint8_t *pData, size_t length, bool isNotify)
@@ -186,6 +201,12 @@ void ESP_init()
   pinMode(REFERENCE_PIN, INPUT_PULLUP);
   pinMode(SUPPLY_ENCODER_PIN, INPUT_PULLUP); // Im LISTEN-Modus zunächst Eingang
 
+  // Hardware-Glitch-Filter für Sensoreingänge aktivieren
+  enableHardwareGlitchFilter(MOTOR_DRIVE_NEG_PIN);
+  enableHardwareGlitchFilter(INKREMENTAL_PIN);
+  enableHardwareGlitchFilter(REFERENCE_PIN);
+  enableHardwareGlitchFilter(KADENCE_PIN);
+
   // Pins für Gangschaltung und Menü
   pinMode(GEAR_PLUS, INPUT_PULLUP);
   pinMode(GEAR_MINUS, INPUT_PULLUP);
@@ -201,7 +222,7 @@ void ESP_init()
   // 2. Hardware-Interrupts aktivieren
   attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, FALLING);
   attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
-attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, FALLING);
+  attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, CHANGE);
 
   // 3. Systemdaten-Modell initialisieren
   systemData.cadenceRPM = 0;
@@ -210,8 +231,6 @@ attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, FALLING);
 
   gpioData.motorPosOutputActive = false;
   gpioData.motorNegOutputActive = false;
-  gpioData.reserve13EverOn = false;
-  gpioData.reserve13EverOff = false;
 
   gpioData.pedalPulseDetected = false;
   systemData.currentGear = 4;
@@ -258,7 +277,6 @@ void WLAN_init()
       WiFi.mode(WIFI_AP);
       WiFi.setSleep(false);
       WiFi.softAP("DIY-Smartbike", "smartbike123", 6, 0, 4);
-      WiFi.setTxPower(WIFI_POWER_15dBm);
       WEB_LOG("-> Hotspot IP: http://%s", WiFi.softAPIP().toString().c_str());
       return;
     }
@@ -283,8 +301,7 @@ void WLAN_init()
 
   if (WiFi.status() == WL_CONNECTED)
     {
-      WiFi.setTxPower(WIFI_POWER_15dBm); // Verhindert Übersteuern beim ESP32-S3
-      WEB_LOG("-> Heim-WLAN verbunden: %s", ssid);
+      WEB_LOG("-> Heim-WLAN verbunden: %s", savedSSID.c_str());
       WEB_LOG("-> Dashboard IP: http://%s", WiFi.localIP().toString().c_str());
 
       if (MDNS.begin("smartbike"))

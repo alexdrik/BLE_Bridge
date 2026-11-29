@@ -11,7 +11,7 @@ static WebServer server(80);
 // ==============================================================================
 // RINGPUFFER FÜR SCHNELLES WLAN-DEBUGGING MIT ZEITSTEMPEL
 // ==============================================================================
-#define LOG_BUFFER_SIZE 25
+#define LOG_BUFFER_SIZE 100
 #define LOG_LINE_LEN 96
 
 static char logBuffer[LOG_BUFFER_SIZE][LOG_LINE_LEN];
@@ -34,7 +34,7 @@ void webLog(const char *format, ...)
     }
 
   uint32_t ms = millis();
-  char fullLine[LOG_LINE_LEN];
+  char fullLine[LOG_LINE_LEN + 16];
   snprintf(fullLine, sizeof(fullLine), "[%lu.%03lus] %s", ms / 1000, ms % 1000, msg);
 
   Serial.println(fullLine);
@@ -182,12 +182,12 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <span class="pill off" id="g11">Aus</span>
       </div>
     </div>
-    <div class="gpio-row">
-      <span class="gpio-name">Encoder-Versorgung (GPIO 12)</span>
+   <div class="gpio-row">
+      <span class="gpio-name">Referenzschalter (GPIO 12)</span>
       <div class="gpio-right"><span class="pill off" id="g12">Aus</span></div>
     </div>
     <div class="gpio-row">
-      <span class="gpio-name">Referenzschalter (GPIO 13)</span>
+      <span class="gpio-name">Encoder-Versorgung (GPIO 13)</span>
       <div class="gpio-right"><span class="pill off" id="g13">Aus</span></div>
     </div>
   </div>
@@ -334,8 +334,8 @@ void handleData()
            gpioData.motorDriveNegActive ? "true" : "false",
            gpioData.encoderRawPulse ? "true" : "false",
            gpioData.cadenceRawPulse ? "true" : "false",
-           gpioData.reserve13Active ? "true" : "false",
-           gpioData.referenceSwitchPressed ? "true" : "false",
+           gpioData.referenceSwitchPressed ? "true" : "false",  // g12 = Referenzschalter (GPIO 12)
+           gpioData.supplyInkrementalActive ? "true" : "false", // g13 = Encoder-Versorgung (GPIO 13)
            (long)systemData.cadenceRPM,
            (long)gpioData.actualMotorPosition);
 

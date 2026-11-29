@@ -7,11 +7,11 @@
 lila Ader           -> +11.5V Spannungsversorgung
 dunkelblaue Ader    -> Motor negativ (GPIO 2 über DRV8833 Out1)
 gruene Ader          -> Motor positiv (GPIO 1 über DRV8833 Out2)
-gelbe Ader          -> Inkrementalgeber (GPIO 11)
+gelbe Ader          -> Inkrementalgeber (GPIO 10)
 orange Ader         -> Spannungsversorgung Inkrementalgeber (GPIO 13)
-rote Ader           -> Referenzzschalter INkrementalgeber
+rote Ader           -> Referenzzschalter Inkrementalgeber (GPIO12)
 braune Ader         -> Ground Spannungsversorgung
-schwarze Ader       -> Reed-Schalter für Kadenzmessung
+schwarze Ader       -> Reed-Schalter für Kadenzmessung (GPIO11)
 */
 
 // GPIO Pins left

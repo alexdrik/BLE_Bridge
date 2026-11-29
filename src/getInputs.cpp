@@ -39,8 +39,6 @@ volatile bool isrPedalDetected = false;
 void IRAM_ATTR cadenceISR()
 {
   uint32_t now = micros();
-  // Entprellung: Ein Trittfrequenz-Signal kann physikalisch nicht schneller als
-  // alle 150ms kommen (ca. 400 RPM)
   if (now - isrLastCadenceTime > (DEBOUNCE_DELAY * 1000))
     {
       isrCadenceDeltaUs = now - isrLastCadenceTime;
@@ -56,33 +54,70 @@ volatile uint32_t isrEncoderPowerOnTime = 0;
 volatile bool isrEncoderPowered = false;
 
 // ==============================================================================
-// Interrupt-Routine für den Inkrementalgeber (Schritt-Zähler Stellmotor)
+// SICHERER ISR-EVENT-LOGGER
+// ==============================================================================
+struct IsrEvent {
+  uint32_t timeUs;
+  uint8_t type;
+  int32_t posAfter;
+  bool dirNeg;
+  bool refState;
+};
+
+#define ISR_LOG_SIZE 64
+volatile IsrEvent isrLog[ISR_LOG_SIZE];
+volatile uint32_t isrLogWrite = 0;
+uint32_t isrLogRead = 0;
+
+void IRAM_ATTR recordIsrEvent(uint32_t tUs, uint8_t type, int32_t pos, bool dirNeg, bool refSt)
+{
+  if (isrLogWrite - isrLogRead >= ISR_LOG_SIZE) return;
+
+  uint32_t idx = isrLogWrite % ISR_LOG_SIZE;
+  isrLog[idx].timeUs = tUs;
+  isrLog[idx].type = type;
+  isrLog[idx].posAfter = pos;
+  isrLog[idx].dirNeg = dirNeg;
+  isrLog[idx].refState = refSt;
+  isrLogWrite = isrLogWrite + 1;
+}
+
+// ==============================================================================
+// Interrupt-Routine für den Inkrementalgeber (GPIO 10)
 void IRAM_ATTR encoderISR()
 {
   uint32_t now = micros();
 
-  // 1. Encoder-Versorgung (GPIO 13) muss eingeschaltet sein (Low-aktiv: LOW = EIN)
+  // 1. Versorgung prüfen (GPIO 13: LOW = aktiv)
   if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
     {
-      return; // Versorgung ist AUS -> Störflanken ignorieren
+      return;
     }
 
-  // 2. Erste 10 ms nach dem Einschalten der Versorgung ignorieren (Einschalt-Flanke)
-  if (now - isrEncoderPowerOnTime < 10000)
+  // 2. Einschalt-Einschwingzeit (15 ms) abwarten
+  if (now - isrEncoderPowerOnTime < 15000)
     {
       return;
     }
 
-  // 3. Normale Entprellung (8 ms)
-  if (now - isrLastEncoderTime < 8000)
+  // 3. Entprellzeit: 10 ms (10000 us)
+  if (now - isrLastEncoderTime < 10000)
     {
       return;
     }
+
+  // 4. Glitch-Filter (200 us) gegen Abschalt-Spikes
+  delayMicroseconds(200);
+  if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
+    {
+      return;
+    }
+
   isrLastEncoderTime = now;
 
-
-  // 4. Zählrichtung live am Pin auslesen (MOTOR_DRIVE_NEG_PIN LOW = rückwärts)
-  if (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW)
+  // 5. Richtung auslesen & zählen
+  bool isNeg = (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW);
+  if (isNeg)
     {
       isrEncoderCount = isrEncoderCount - 1;
     }
@@ -90,27 +125,37 @@ void IRAM_ATTR encoderISR()
     {
       isrEncoderCount = isrEncoderCount + 1;
     }
+
+  // Optional zum Debuggen wieder einkommentieren:
+  // recordIsrEvent(now, 1, isrEncoderCount, isNeg, (digitalRead(REFERENCE_PIN) == HIGH));
 }
 
 // ==============================================================================
-// Interrupt-Routine für den Referenz-Endschalter (Nullpunkt Stellmotor bei FALLING -> LOW)
+// Interrupt-Routine für den Referenz-Endschalter (GPIO 12)
 volatile uint32_t isrLastRefTime = 0;
+volatile uint32_t isrRefVisualUntilMs = 0;
 
 void IRAM_ATTR referenceISR()
 {
   uint32_t now = micros();
-  // 20 ms Entprellung gegen Schalterprellen
-  if (now - isrLastRefTime < 20000)
+  // 100 ms Entprellung gegen mechanisches Schalterprellen
+  if (now - isrLastRefTime < 100000)
     {
       return;
     }
   isrLastRefTime = now;
-  
-  // Nur nullen, wenn die Encoder-Versorgung (GPIO 13) eingeschaltet (LOW) ist
-  if (digitalRead(SUPPLY_ENCODER_PIN) == LOW)
+
+   bool isHigh = (digitalRead(REFERENCE_PIN) == HIGH);
+
+  if (isHigh)
     {
+      // Steigende Flanke (0 -> 1): Referenzpunkt erreicht -> Position auf 0 setzen!
       isrEncoderCount = 0;
+      isrRefVisualUntilMs = millis() + 1500;
     }
+
+  // Jeden Pegelwechsel (0->1 und 1->0) ins Web-Log eintragen
+  recordIsrEvent(now, 2, isrEncoderCount, (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW), isHigh);
 }
 
 // ==============================================================================
@@ -119,23 +164,23 @@ void getGPIOInputs()
   uint32_t nowMs = millis();
   uint32_t nowMicros = micros();
 
-// --- 1. PHYSIKALISCHE LIVE-ZUSTÄNDE DER HARDWARE EINLESEN ---
+  // --- 1. PHYSIKALISCHE LIVE-ZUSTÄNDE DER HARDWARE EINLESEN ---
   gpioData.motorDriveNegActive = (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW);
   gpioData.cadenceRawPulse = (digitalRead(KADENCE_PIN) == LOW);
   gpioData.encoderRawPulse = (digitalRead(INKREMENTAL_PIN) == LOW);
 
-  // Beide Pins sind Low-aktiv (LOW = true / EIN, HIGH = false / AUS)
+  // GPIO 13: Encoder-Versorgung (Low-aktiv: LOW = EIN, HIGH = AUS)
   bool currentEncoderPowered = (digitalRead(SUPPLY_ENCODER_PIN) == LOW);
   if (currentEncoderPowered && !isrEncoderPowered)
     {
-      isrEncoderPowerOnTime = nowMicros; // Einschalt-Zeitpunkt merken
+      isrEncoderPowerOnTime = nowMicros;
     }
   isrEncoderPowered = currentEncoderPowered;
-  gpioData.reserve13Active = currentEncoderPowered;
+  gpioData.supplyInkrementalActive = currentEncoderPowered;
 
-  // Referenzschalter (GPIO 12) nur als aktiv werten, wenn Encoder-Versorgung (GPIO 13) an ist
-  gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == LOW);
-    
+  // GPIO 12: Referenzschalter (Active-HIGH: HIGH = am Referenzpunkt)
+  gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == HIGH);
+
   // --- 2. KADENZ BERECHNEN ---
   if (nowMicros - isrLastCadenceTime > 3000000)
     {
@@ -146,7 +191,6 @@ void getGPIOInputs()
       systemData.cadenceRPM = 60000000 / isrCadenceDeltaUs;
     }
 
-  // Pedal-Impuls-Flanke aus der ISR an den Kern übergeben
   gpioData.pedalPulseDetected = isrPedalDetected;
   isrPedalDetected = false;
 
@@ -161,8 +205,7 @@ void getGPIOInputs()
           if (systemData.currentGear < GEAR_COUNT)
             {
               systemData.currentGear++;
-              WEB_LOG("-> Hochschalten! Neuer Gang: %lu\n",
-                            systemData.currentGear);
+              WEB_LOG("-> Hochschalten! Neuer Gang: %lu", systemData.currentGear);
               gpioData.lastGearChangeTime = nowMs;
             }
         }
@@ -171,8 +214,7 @@ void getGPIOInputs()
           if (systemData.currentGear > 1)
             {
               systemData.currentGear--;
-              WEB_LOG("-> Runterschalten! Neuer Gang: %lu\n",
-                            systemData.currentGear);
+              WEB_LOG("-> Runterschalten! Neuer Gang: %lu", systemData.currentGear);
               gpioData.lastGearChangeTime = nowMs;
             }
         }
@@ -180,4 +222,41 @@ void getGPIOInputs()
 
   // --- 4. IST-MOTORPOSITION SPEICHERN ---
   gpioData.actualMotorPosition = (int32_t)isrEncoderCount;
+
+  // --- 5. ISR-EVENT-LOG INS WEB-DASHBOARD AUSGEBEN ---
+  static uint32_t lastPrintedEventUs = 0;
+  uint8_t safetyCount = 0;
+  while (isrLogRead < isrLogWrite && safetyCount < ISR_LOG_SIZE)
+    {
+      uint32_t idx = isrLogRead % ISR_LOG_SIZE;
+      IsrEvent ev;
+      ev.timeUs   = isrLog[idx].timeUs;
+      ev.type     = isrLog[idx].type;
+      ev.posAfter = isrLog[idx].posAfter;
+      ev.dirNeg   = isrLog[idx].dirNeg;
+      ev.refState = isrLog[idx].refState;
+      isrLogRead++;
+      safetyCount++;
+
+      uint32_t dtUs = (lastPrintedEventUs == 0) ? 0 : (ev.timeUs - lastPrintedEventUs);
+      lastPrintedEventUs = ev.timeUs;
+
+      if (ev.type == 1)
+        {
+          WEB_LOG("ENC | dt=%5lu us | Dir:%s | Pos:%4ld | Ref:%d",
+                  dtUs, ev.dirNeg ? "NEG" : "POS", (long)ev.posAfter, ev.refState);
+        }
+      else if (ev.type == 2)
+        {
+          if (ev.refState)
+            {
+              WEB_LOG("REF (GPIO 12) -> HIGH (1) | Nullung auf 0! (Dir:%s)", ev.dirNeg ? "NEG" : "POS");
+            }
+          else
+            {
+              WEB_LOG("REF (GPIO 12) -> LOW (0)  | Pos:%4ld (Dir:%s)", (long)ev.posAfter, ev.dirNeg ? "NEG" : "POS");
+            }
+        }
+  }
 }
+

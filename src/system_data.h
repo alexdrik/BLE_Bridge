@@ -65,12 +65,8 @@ struct GPIOHardwareData
   bool cadenceRawPulse;        // Momentaner Zustand von GPIO 10 (Reed-Sensor)
   bool encoderRawPulse;        // Momentaner Zustand von GPIO 11 (Motor-Inkrementalgeber)
   bool referenceSwitchPressed; // Momentaner Zustand von GPIO 12 (Referenzschalter, entprellt/aktiviert)
-  bool reserve13Active;        // Momentaner Zustand von GPIO 13
+  bool supplyInkrementalActive;// Momentaner Zustand von GPIO 13 (Versorgung Inkrementalgeber)
 
-  // Latching-Speicher für GPIO 13 ("jemals Ein / jemals Aus")
-  bool reserve13EverOn;
-  bool reserve13EverOff;
-  
   bool pedalPulseDetected; // Signalisiert, dass ein Kurbel-Umdrehungs-Impuls erkannt wurde (ISR-Trigger)
   int32_t actualMotorPosition; // Aktuell gezählte Schrittzahl des Inkrementalgebers (Ist-Wert)
   uint32_t targetMotorPosition; // Anzufahrende Ziel-Schrittzahl des Stellmotors (Soll-Wert)
