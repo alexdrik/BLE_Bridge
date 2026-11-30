@@ -49,8 +49,6 @@ void IRAM_ATTR cadenceISR()
 
 // ==============================================================================
 // Interrupt-Routine für den Inkrementalgeber (Schritt-Zähler Stellmotor)
-volatile uint32_t isrLastEncoderTime = 0;
-volatile uint32_t isrEncoderPowerOnTime = 0;
 volatile bool isrEncoderPowered = false;
 
 // ==============================================================================
@@ -83,54 +81,6 @@ void IRAM_ATTR recordIsrEvent(uint32_t tUs, uint8_t type, int32_t pos, bool dirN
 }
 
 // ==============================================================================
-// Interrupt-Routine für den Inkrementalgeber (GPIO 10)
-void IRAM_ATTR encoderISR()
-{
-  uint32_t now = micros();
-
-  // 1. Versorgung prüfen (GPIO 13: LOW = aktiv)
-  if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
-    {
-      return;
-    }
-
-  // 2. Einschalt-Einschwingzeit (15 ms) abwarten
-  if (now - isrEncoderPowerOnTime < 15000)
-    {
-      return;
-    }
-
-  // 3. Entprellzeit: 10 ms (10000 us)
-  if (now - isrLastEncoderTime < 10000)
-    {
-      return;
-    }
-
-  // 4. Glitch-Filter (200 us) gegen Abschalt-Spikes
-  delayMicroseconds(200);
-  if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
-    {
-      return;
-    }
-
-  isrLastEncoderTime = now;
-
-  // 5. Richtung auslesen & zählen
-  bool isNeg = (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW);
-  if (isNeg)
-    {
-      isrEncoderCount = isrEncoderCount - 1;
-    }
-  else
-    {
-      isrEncoderCount = isrEncoderCount + 1;
-    }
-
-  // Optional zum Debuggen wieder einkommentieren:
-  // recordIsrEvent(now, 1, isrEncoderCount, isNeg, (digitalRead(REFERENCE_PIN) == HIGH));
-}
-
-// ==============================================================================
 // Interrupt-Routine für den Referenz-Endschalter (GPIO 12)
 volatile uint32_t isrLastRefTime = 0;
 volatile uint32_t isrRefVisualUntilMs = 0;
@@ -138,8 +88,8 @@ volatile uint32_t isrRefVisualUntilMs = 0;
 void IRAM_ATTR referenceISR()
 {
   uint32_t now = micros();
-  // 100 ms Entprellung gegen mechanisches Schalterprellen
-  if (now - isrLastRefTime < 100000)
+  // 10 ms Entprellung gegen mechanisches Schalterprellen
+  if (now - isrLastRefTime < 10000)
     {
       return;
     }
@@ -171,13 +121,50 @@ void getGPIOInputs()
 
   // GPIO 13: Encoder-Versorgung (Low-aktiv: LOW = EIN, HIGH = AUS)
   bool currentEncoderPowered = (digitalRead(SUPPLY_ENCODER_PIN) == LOW);
-  if (currentEncoderPowered && !isrEncoderPowered)
-    {
-      isrEncoderPowerOnTime = nowMicros;
-    }
-  isrEncoderPowered = currentEncoderPowered;
   gpioData.supplyInkrementalActive = currentEncoderPowered;
 
+  // GPIO 12: Referenzschalter (Active-HIGH: HIGH = am Referenzpunkt)
+  gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == HIGH);
+
+  // --- RICHTUNG MIT 150ms NACHLAUF-SPEICHER BESTIMMEN ---
+  static bool lastDirWasNeg = false;
+  static uint32_t lastNegActiveMs = 0;
+
+  if (gpioData.motorDriveNegActive)
+    {
+      lastDirWasNeg = true;
+      lastNegActiveMs = nowMs;
+    }
+  else if (nowMs - lastNegActiveMs > 150) // 150 ms Nachlaufzeit für Getriebe & RC-Flanke
+    {
+      lastDirWasNeg = false;
+    }
+
+  // --- ZYKLISCHE ABFRAGE INKREMENTALGEBER ---
+  static uint8_t lastEncoderState = 1; // Ruhepegel ist 3.3V (HIGH = 1)
+  uint8_t currentEncoderState = (digitalRead(INKREMENTAL_PIN) == HIGH) ? 1 : 0;
+
+  if (currentEncoderPowered)
+    {
+      // Gefilterte steigende Flanke (0 -> 1) auswerten
+      if (lastEncoderState == 0 && currentEncoderState == 1)
+        {
+          if (lastDirWasNeg)
+            {
+              isrEncoderCount = isrEncoderCount - 1;
+            }
+          else
+            {
+              isrEncoderCount = isrEncoderCount + 1;
+            }
+        }
+      lastEncoderState = currentEncoderState;
+    }
+  else
+    {
+      lastEncoderState = 1; // Bei ausgeschalteter Versorgung auf Ruhepegel 1 halten
+    }
+   
   // GPIO 12: Referenzschalter (Active-HIGH: HIGH = am Referenzpunkt)
   gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == HIGH);
 

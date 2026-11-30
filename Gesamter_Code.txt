@@ -241,25 +241,13 @@ void IRAM_ATTR encoderISR()
 {
   uint32_t now = micros();
 
-  // 1. Versorgung prÃ¼fen (GPIO 13: LOW = aktiv)
-  if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
-    {
-      return;
-    }
-
-  // 2. Einschalt-Einschwingzeit (15 ms) abwarten
-  if (now - isrEncoderPowerOnTime < 15000)
-    {
-      return;
-    }
-
-  // 3. Entprellzeit: 10 ms (10000 us)
+  // 1. Entprellzeit: 10 ms (10000 us)
   if (now - isrLastEncoderTime < 10000)
     {
       return;
     }
 
-  // 4. Glitch-Filter (200 us) gegen Abschalt-Spikes
+  // 2. Glitch-Filter (200 us) gegen Abschalt-Spikes
   delayMicroseconds(200);
   if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
     {
@@ -268,7 +256,7 @@ void IRAM_ATTR encoderISR()
 
   isrLastEncoderTime = now;
 
-  // 5. Richtung auslesen & zÃ¤hlen
+  // 3. Richtung auslesen & zÃ¤hlen
   bool isNeg = (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW);
   if (isNeg)
     {
@@ -291,8 +279,8 @@ volatile uint32_t isrRefVisualUntilMs = 0;
 void IRAM_ATTR referenceISR()
 {
   uint32_t now = micros();
-  // 100 ms Entprellung gegen mechanisches Schalterprellen
-  if (now - isrLastRefTime < 100000)
+  // 10 ms Entprellung gegen mechanisches Schalterprellen
+  if (now - isrLastRefTime < 10000)
     {
       return;
     }
@@ -644,7 +632,7 @@ void ESP_init()
   // 2. Hardware-Interrupts aktivieren
   attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, FALLING);
   attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
-  attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, RISING);
 
   // 3. Systemdaten-Modell initialisieren
   systemData.cadenceRPM = 0;

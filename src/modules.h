@@ -25,7 +25,7 @@ inline volatile bool rxHrConnected = false;
 // ==============================================================================
 // HARDWARE-INTERRUPTS (ISRs)
 extern void cadenceISR();
-extern void encoderISR();
+//extern void encoderISR();
 extern void referenceISR();
 
 // ==============================================================================

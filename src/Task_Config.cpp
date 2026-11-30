@@ -91,7 +91,7 @@ void ErgometerLoop(void *pvParameters)
   for (;;)
     {
       main_prg();
-      vTaskDelay(pdMS_TO_TICKS(10));
+      vTaskDelay(pdMS_TO_TICKS(2));   // Taskzeit 2 Millisekunden
     }
 }
 

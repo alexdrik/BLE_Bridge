@@ -221,8 +221,8 @@ void ESP_init()
 
   // 2. Hardware-Interrupts aktivieren
   attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, FALLING);
-  attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
-  attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, CHANGE);
+  //attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
+  attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, RISING);
 
   // 3. Systemdaten-Modell initialisieren
   systemData.cadenceRPM = 0;
