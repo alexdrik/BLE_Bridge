@@ -48,8 +48,19 @@ schwarze Ader       -> Reed-Schalter fÃ¼r Kadenzmessung (GPIO11)
 
 // Physikalische Konstanten fÃ¼r die Fahrrad-Simulation
 const float GRAVITY_G = 9.81f; // Erdbeschleunigung in m/s^2
-const float CR_ROLL_RESIST = 0.004f; // Rollwiderstandsbeiwert (guter Rennradreifen)
-const float CW_AERO = 0.32f; // Luftwiderstandsbeiwert * StirnflÃ¤che (Aero-Faktor)
+const float CR_ROLL_RESIST = 0.007f; // Rollwiderstandsbeiwert (guter Rennradreifen)
+// 0.004 guter Rennradreifen auf Teer
+// 0.005 Gravelbike auf gutem Teer 
+// 0.007 Gravelbike auf NebenstraÃŸen
+// 0.011 Gravelbike auf festem Schotter
+// 0.018 Gravelbike auf losem Schotter
+const float CW_AERO = 0.26f; // Luftwiderstandsbeiwert * StirnflÃ¤che (Aero-Faktor)
+// 0.508 Hollandrad
+// 0.337 Mountainbike
+// 0.245 Gravelbike / Oberlenker
+// 0.233 Rennrad / Bremsgriffe
+// 0.196 Rennrad / Unterlenker
+// 0.147 Rennrad Zeitfahren
 
 // Gesamtgewicht von Fahrer und Fahrrad (in kg fÃ¼r die Leistungsberechnung am Berg)
 const float TOTAL_SYSTEM_WEIGHT_KG = 120.0f; // z.B. 105kg Fahrer + 15kg Ergometer
@@ -78,64 +89,136 @@ const float GEAR_RATIOS[GEAR_COUNT] = {
 
 // Motorpositionen (z.B. 24 Stufen)
 const int32_t MOTOR_POS_COUNT = 24;
-const int32_t MOTOR_NEG_RELPOS = 32;
+const int32_t MOTOR_NEG_RELPOS = 16;
 const int32_t MOTOR_ABSPOS[MOTOR_POS_COUNT] = {
-    //  inkr   Gang  680-inkr    diff  Formel      diff
-    0,   //     1    - 680                  0
-    140, //     2    - 540      -140      147       -147
-    234, //     3    - 446       -94      233        -86
-    284, //     4    - 396       -50      294        -61
-    344, //     5    - 336       -60      341        -47
-    374, //     6    - 306       -30      379        -38
-    410, //     7    - 270       -36      412        -33
-    440, //     8    - 240       -30      440        -28
-    468, //     9    - 212       -28      465        -25
-    488, //    10    - 192       -20      488        -23
-    510, //    11    - 170       -22      508        -20
-    528, //    12    - 152       -18      526        -18
-    546, //    13    - 134       -18      543        -17
-    558, //    14    - 122       -12      559        -16
-    572, //    15    - 108       -14      574        -15
-    586, //    16    -  94       -14      587        -13
-    604, //    17    -  76       -18      600        -13
-    614, //    18    -  66       -10      612        -12
-    624, //    19    -  56       -10      624        -12
-    634, //    20    -  46       -10      634        -10
-    644, //    21    -  36       -10      645        -11
-    654, //    22    -  26       -10      655        -10
-    664, //    23    -  16       -10      664         -9
-    680  //    24    -   0       -16      673         -9
+    //  inkr   Stufe
+      0, //     1   
+     67, //     2   
+    112, //     3   
+    140, //     4  
+    163, //     5   
+    176, //     6   
+    192, //     7   
+    207, //     8  
+    217, //     9  
+    227, //    10  
+    510, //    11   
+    528, //    12  
+    546, //    13 
+    558, //    14   
+    572, //    15   
+    586, //    16   
+    604, //    17  
+    614, //    18   
+    624, //    19   
+    634, //    20  
+    644, //    21   
+    654, //    22  
+    664, //    23   
+    680  //    24   
 };
 // Inkremente = 211.8 * logf(Gang);
 // Drehmoment = 0.644 * Gang +2.22;
 // Ergometer-Leistung = Gang * (Kadenz^1.7) / 82
 
-// Kinomap sendet Steigung s, Rollwiderstandswert cr, Luftwiderstandsbeiwert
-// cw und Windgeschwindigkeit vw
-// Systemgewicht m ist bekannt, Istgeschwindigkeit v_act wird vom vorherigen
-// Schritt Ã¼bernommen
-// Hangabtriebstkraft Fg = m * g * sin(atan(s));
-// Rollwiderstandskraft Fr = m * g * cr * cos(atan(s));
-// Luftwiderstandskraft Fa = cw * (vw + v_act)^2
-// Gesamtwiderstandskraft Fges = Fg + Fr + Fa;
-// aus dem Gesamtwiderstand, der GetriebeÃ¼bersetzung und dem Radumfang wird
-// das erforderliche Drehmoment an der Kurbel berechnet.
-// Kurbelmoment Mk = Fges * (Radumfang / (2 * pi)) / GangÃ¼bersetzung;
-// aus dem Kurbelmoment wird die Inkremente-Anzahl des Stellmotors
-// berechnet.
-// Inkremente = 211.8 * logf(1.553 * (Mk - 2.22) );
-// vom Fahrer erbrachte Kadenz auf Fahrradgeschwindigkeit umrechnen
-// Kadenz * GangÃ¼bersetzung = Fahrergeschwindigkeit v_h
-// wenn v_h > v_act, beschleunigt der Fahrer das Fahrrad mit seiner
-// Ergometer-Leistung
-// Ergometer-Leistung Pe = e^(Inkremente/211.8) * (Kadenz^1.7) / 82
-// wenn v_h < v_act, rollt das Fahrrad aus
-// Pe = 0;
-// a = (Pe/v_act - Fges) / m;
-// v_act_neu = v_act + a * dt;
+// Kinomap sendet Steigung s, 
+//                Rollwiderstandswert cr
+//                Luftwiderstandsbeiwert cw
+//                relative Windgeschwindigkeit vw
+// Systemgewicht m ist bekannt
+// Istgeschwindigkeit v_act wird vom vorherigen Schritt Ã¼bernommen
 
-// PWM-Einstellungen fÃ¼r das DRV8833 (20kHz Frequenz, 8-Bit AuflÃ¶sung -> 0
-// bis 255)
+/*
+void updateKinomapSimulation(
+    float dt,              // Zeitschritt [s] (z. B. 0.1f)
+    float s,               // Steigung von Kinomap [%]
+    float cr,              // Rollwiderstandswert von Kinomap (oder Gravel-Default)
+    float cw,              // Luftwiderstandsfaktor (cw * A * rho * 0.5) [kg/m]
+    float vw,              // Windgeschwindigkeit von Kinomap [m/s]
+    float m,               // Systemgewicht (Fahrer + Rad) [kg]
+    float kadenz,          // Aktuelle Kadenz [U/min]
+    float gangUebersetzung,// Aktuelle Ãœbersetzung i (z. B. Kettenblatt / Ritzel)
+    float radUmfang,       // Radumfang [m] (z. B. 2.10f)
+    float &v_act,          // [In/Out] Aktuelle Fahrradgeschwindigkeit [m/s]
+    float &weg_m,          // [In/Out] ZurÃ¼ckgelegte Strecke [m]
+    float &zielInkremente, // [Out] Berechnete Ziel-Inkremente fÃ¼r Stellmotor
+    float &pe_Watt         // [Out] Aktuelle Tretleistung [W] fÃ¼r Kinomap
+    )
+
+    {
+    const float g = 9.81f;
+    static float letzteGesendeteInkremente = -999.0f;
+
+    // 1. FahrwiderstandskrÃ¤fte berechnen [N]
+    float Fg = m * g * s * 0.01f;                    // Hangabtriebskraft
+    float Fr = m * g * cr;                           // Rollwiderstandskraft
+    float v_rel = v_act + vw;                        // Relative Windgeschwindigkeit
+    float Fa = cw * v_rel * fabsf(v_rel);            // Luftwiderstandskraft
+
+    float Fges = Fg + Fr + Fa;
+
+    // 2. Kurbelmoment Mk aus Gesamtwiderstand berechnen [Nm]
+    // (Bergab mindestens 0 Nm, da Ergometer nicht aktiv anschiebt)
+    float Fmotor = (Fges > 0.0f) ? Fges : 0.0f;
+    float radRadius = radUmfang / (2.0f * M_PI);
+    float Mk = (Fmotor * radRadius) / gangUebersetzung;
+
+    // 3. Ziel-Inkremente aus Kurbelmoment berechnen (mit Schutz gegen logf <= 0)
+    float logArg = 1.553f * (Mk - 2.22f);
+    if (logArg < 1.0f) logArg = 1.0f; // logf(1.0) = 0 Inkremente (Minimum)
+    berechneteInkremente = 211.8f * logf(logArg);
+    int zielStufe = getCenteredLevelFromIncrements(berechneteInkremente, STUFEN_POSITIONEN); // fÃ¼rs externe schalten
+
+    // 4. Freilauf-PrÃ¼fung: Tritt der Fahrer schneller als das Rad rollt?
+    float v_h = (kadenz / 60.0f) * gangUebersetzung * radUmfang; // [m/s]
+
+    if (v_h >= v_act && kadenz > 15.0f)
+    {
+        // Fahrer treibt an -> Ergometer-Leistung Pe aus aktuellen Inkrementen & Kadenz
+        pe_Watt = expf(istInkremente / 211.8f) * powf(kadenz, 1.7f) / 82.0f;
+
+        // Hysterese-Check: Nur bei Abweichung > 20 Inkremente neues Ziel Ã¼bertragen
+        if (fabsf(berechneteInkremente - letzteGesendeteInkremente) > 20.0f)
+        {
+            zielInkremente = berechneteInkremente;
+            letzteGesendeteInkremente = berechneteInkremente;
+        }
+    }
+    else
+    {
+        // Freilauf (v_h < v_act oder Tretpause) -> Rad rollt aus, Motor bleibt stehen!
+        pe_Watt = 0.0f;
+    }
+
+    // 5. Beschleunigung & neue Geschwindigkeit / Strecke berechnen
+    float v_safe = fmaxf(v_act, fmaxf(v_h, 0.5f)); // Verhindert Division durch 0 im Stand
+    float a = ((pe_Watt / v_safe) - Fges) / m;
+
+    v_act += a * dt;
+    if (v_act < 0.0f) v_act = 0.0f;
+
+    weg_m += v_act * dt;
+}
+
+// ==============================================================================
+// Berechnet die ET6-Stufe (1..24) direkt aus den Inkremententabelle â€“ mittig gerundet
+// ==============================================================================
+int getCenteredLevelFromIncrements(float zielInkremente, const int stufenPos[], int numLevels = 24)
+{
+    for (int i = 0; i < numLevels - 1; i++)
+    {
+        float midpoint = ((float)stufenPos[i] + (float)stufenPos[i + 1]) * 0.5f;
+        if (zielInkremente < midpoint)
+        {
+            return i + 1; // Stufe 1 bis 23
+        }
+    }
+    return numLevels; // Stufe 24
+}
+
+*/
+
+// PWM-Einstellungen fÃ¼r das DRV8833 (20kHz Frequenz, 8-Bit AuflÃ¶sung -> 0 bis 255)
 
 const int32_t PWM_FREQ = 20000;
 const int8_t PWM_RES_BITS = 8;
@@ -144,6 +227,36 @@ const int8_t CH_MOTOR_NEG = 1; // PWM Kanal 1
 
 const uint32_t REGULATOR_INTERVAL_MS = 10000; // Regel-Intervall: 10 Sekunden (10000 ms)
 #endif
+
+/*
+Pegel â†“ / Drehzahl â†’ 	
+    20 	30 	 40 	 50	     60 	 70 	 80 	 90 	100 	110 	120
+1 	 6 	11 	 17 	 25	     35 	 45 	 56 	 66 	 78 	 90 	 99
+2 	 8 	13 	 22 	 32	     45 	 58 	 72 	 85 	102 	118 	130
+3 	 9 	16 	 27 	 40	     55 	 73 	 88 	106 	126 	145 	163
+4 	10 	19 	 32 	 48	     65 	 85 	104 	123 	149 	172 	192
+5 	11 	22 	 37 	 55	     75 	 98 	120 	144 	172 	197 	220
+6 	12 	25 	 40 	 62	     85 	111 	137 	161 	194 	221 	248
+7 	13 	28 	 46 	 70	     95 	124 	153 	182 	216 	249 	277
+8 	15 	31 	 51 	 77	    105 	137 	169 	203 	238 	273 	305
+9 	16 	33 	 56 	 84	    115 	150 	185 	225 	260 	299 	337
+10 	17 	36 	 60 	 91	    125 	163 	201 	245 	282 	324 	364
+11 	18 	39 	 65 	 98	    135 	176 	217 	265 	304 	348 	388
+12 	19 	42 	 70 	105 	145 	189 	233 	284 	327 	373 	416
+13 	21 	45 	 75 	112 	155 	203 	249 	303 	350 	398 	445
+14 	22 	48 	 80 	119 	165 	217 	265 	322 	373 	424 	472
+15 	24 	51 	 85 	126 	175 	230 	282 	341 	397 	450 	500
+16 	25 	54 	 90 	134 	185 	244 	299 	360 	420 	475 	528
+17 	26 	56 	 95 	142 	195 	258 	314 	379 	442 	500 	556
+18 	27 	59 	100 	149 	205 	271 	330 	398 	465 	524 	584
+19 	28 	62 	105 	156 	215 	284 	346 	416 	488 	548 	612
+20 	29 	65 	110 	163 	225 	297 	362 	435 	511 	572 	640
+21 	31 	68 	115 	170 	235 	310 	378 	454 	533 	595 	668
+22 	33 	71 	120 	177 	245 	324 	394 	473 	556 	620 	696
+23 	35 	74 	125 	185 	255 	335 	410 	492 	579 	646 	724
+24 	36 	77 	131 	193 	265 	346 	426 	512 	604 	672 	752
+*/
+
 
 
 
@@ -161,6 +274,11 @@ void getWebInputs()
 {
   webData.simActive = webSimActive;
   webData.targetSlope = webSimSlope;
+  webData.crRollResist = webSimCr;
+  webData.cwAero = webSimCw;
+  webData.windSpeedMs = webSimWind;
+  webData.systemWeightKg = webSimWeight;
+  webData.manualInkremente = webSimInkremente;
 }
 
 // ==============================================================================
@@ -202,8 +320,6 @@ void IRAM_ATTR cadenceISR()
 
 // ==============================================================================
 // Interrupt-Routine fÃ¼r den Inkrementalgeber (Schritt-ZÃ¤hler Stellmotor)
-volatile uint32_t isrLastEncoderTime = 0;
-volatile uint32_t isrEncoderPowerOnTime = 0;
 volatile bool isrEncoderPowered = false;
 
 // ==============================================================================
@@ -233,42 +349,6 @@ void IRAM_ATTR recordIsrEvent(uint32_t tUs, uint8_t type, int32_t pos, bool dirN
   isrLog[idx].dirNeg = dirNeg;
   isrLog[idx].refState = refSt;
   isrLogWrite = isrLogWrite + 1;
-}
-
-// ==============================================================================
-// Interrupt-Routine fÃ¼r den Inkrementalgeber (GPIO 10)
-void IRAM_ATTR encoderISR()
-{
-  uint32_t now = micros();
-
-  // 1. Entprellzeit: 10 ms (10000 us)
-  if (now - isrLastEncoderTime < 10000)
-    {
-      return;
-    }
-
-  // 2. Glitch-Filter (200 us) gegen Abschalt-Spikes
-  delayMicroseconds(200);
-  if (digitalRead(SUPPLY_ENCODER_PIN) == HIGH)
-    {
-      return;
-    }
-
-  isrLastEncoderTime = now;
-
-  // 3. Richtung auslesen & zÃ¤hlen
-  bool isNeg = (digitalRead(MOTOR_DRIVE_NEG_PIN) == LOW);
-  if (isNeg)
-    {
-      isrEncoderCount = isrEncoderCount - 1;
-    }
-  else
-    {
-      isrEncoderCount = isrEncoderCount + 1;
-    }
-
-  // Optional zum Debuggen wieder einkommentieren:
-  // recordIsrEvent(now, 1, isrEncoderCount, isNeg, (digitalRead(REFERENCE_PIN) == HIGH));
 }
 
 // ==============================================================================
@@ -312,15 +392,89 @@ void getGPIOInputs()
 
   // GPIO 13: Encoder-Versorgung (Low-aktiv: LOW = EIN, HIGH = AUS)
   bool currentEncoderPowered = (digitalRead(SUPPLY_ENCODER_PIN) == LOW);
-  if (currentEncoderPowered && !isrEncoderPowered)
-    {
-      isrEncoderPowerOnTime = nowMicros;
-    }
-  isrEncoderPowered = currentEncoderPowered;
   gpioData.supplyInkrementalActive = currentEncoderPowered;
 
   // GPIO 12: Referenzschalter (Active-HIGH: HIGH = am Referenzpunkt)
   gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == HIGH);
+
+  // --- RICHTUNG MIT 250ms NACHLAUF-SPEICHER BESTIMMEN ---
+  static bool lastDirWasNeg = false;
+  static uint32_t lastNegActiveMs = 0;
+
+  if (systemData.controlMode == OpMode::LISTEN)
+    {
+      if (gpioData.motorDriveNegActive)
+        {
+          lastDirWasNeg = true;
+          lastNegActiveMs = nowMs;
+        }
+      else if (nowMs - lastNegActiveMs > 250) // 250 ms Nachlaufzeit fÃ¼r Getriebe & RC-Flanke
+        {
+          lastDirWasNeg = false;
+        }
+    }
+  else
+    {
+      lastDirWasNeg = !gpioData.activeDirectionPos;
+    }
+
+  // --- ZYKLISCHE ABFRAGE INKREMENTALGEBER (2ms-Takt, 6ms Entprellung + Referenz-Nullung) ---
+  static uint8_t stableEncoderState = 1; // Ruhepegel ist 3.3V (HIGH = 1)
+  static uint8_t debounceCounter = 0;
+  static uint32_t lastStepUs = 0;
+  static bool prevRefPressed = false;
+  uint8_t rawEncoderState = (digitalRead(INKREMENTAL_PIN) == HIGH) ? 1 : 0;
+
+  if (currentEncoderPowered)
+    {
+      if (rawEncoderState != stableEncoderState)
+        {
+          debounceCounter++;
+          // Erst nach 3 gleichen Samples (= 6 ms stabil) als echten Pegelwechsel akzeptieren
+          if (debounceCounter >= 2)
+            {
+              uint8_t prevState = stableEncoderState;
+              stableEncoderState = rawEncoderState;
+              debounceCounter = 0;
+
+              // Steigende Flanke (0 -> 1) auswerten
+              if (prevState == 0 && stableEncoderState == 1)
+                {
+                  if (lastDirWasNeg)
+                    {
+                      isrEncoderCount = isrEncoderCount - 1;
+                    }
+                  else
+                    {
+                      isrEncoderCount = isrEncoderCount + 1;
+                    }
+
+                  uint32_t dtUs = (lastStepUs == 0) ? 0 : (nowMicros - lastStepUs);
+                  lastStepUs = nowMicros;
+                  WEB_LOG("ENC (2ms) | dt=%5lu us | Dir:%s | Pos:%4ld | Ref:%d",
+                          dtUs, lastDirWasNeg ? "NEG" : "POS",
+                          (long)isrEncoderCount, gpioData.referenceSwitchPressed ? 1 : 0);
+                }
+            }
+        }
+      else
+        {
+          debounceCounter = 0;
+        }
+    }
+  else
+    {
+      stableEncoderState = 1;
+      debounceCounter = 0;
+    }
+
+  // --- REFERENZSCHALTER (GPIO 12): Bei Flanke auf HIGH (0 -> 1) auf 0 synchronisieren ---
+  if (gpioData.referenceSwitchPressed && !prevRefPressed)
+    {
+      WEB_LOG("REF (2ms) -> HIGH | Nullung von %ld auf 0!", (long)isrEncoderCount);
+      isrEncoderCount = 0;
+    }
+  prevRefPressed = gpioData.referenceSwitchPressed;
 
   // --- 2. KADENZ BERECHNEN ---
   if (nowMicros - isrLastCadenceTime > 3000000)
@@ -364,8 +518,7 @@ void getGPIOInputs()
   // --- 4. IST-MOTORPOSITION SPEICHERN ---
   gpioData.actualMotorPosition = (int32_t)isrEncoderCount;
 
-  // --- 5. ISR-EVENT-LOG INS WEB-DASHBOARD AUSGEBEN ---
-  static uint32_t lastPrintedEventUs = 0;
+  // --- 5. VERBLEIBENDE REF-ISR-EVENTS INS WEB-DASHBOARD AUSGEBEN ---
   uint8_t safetyCount = 0;
   while (isrLogRead < isrLogWrite && safetyCount < ISR_LOG_SIZE)
     {
@@ -379,15 +532,7 @@ void getGPIOInputs()
       isrLogRead++;
       safetyCount++;
 
-      uint32_t dtUs = (lastPrintedEventUs == 0) ? 0 : (ev.timeUs - lastPrintedEventUs);
-      lastPrintedEventUs = ev.timeUs;
-
-      if (ev.type == 1)
-        {
-          WEB_LOG("ENC | dt=%5lu us | Dir:%s | Pos:%4ld | Ref:%d",
-                  dtUs, ev.dirNeg ? "NEG" : "POS", (long)ev.posAfter, ev.refState);
-        }
-      else if (ev.type == 2)
+      if (ev.type == 2)
         {
           if (ev.refState)
             {
@@ -398,9 +543,8 @@ void getGPIOInputs()
               WEB_LOG("REF (GPIO 12) -> LOW (0)  | Pos:%4ld (Dir:%s)", (long)ev.posAfter, ev.dirNeg ? "NEG" : "POS");
             }
         }
-  }
+    }
 }
-
 
 
 
@@ -631,7 +775,7 @@ void ESP_init()
 
   // 2. Hardware-Interrupts aktivieren
   attachInterrupt(digitalPinToInterrupt(KADENCE_PIN), cadenceISR, FALLING);
-  attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
+  //attachInterrupt(digitalPinToInterrupt(INKREMENTAL_PIN), encoderISR, FALLING);
   attachInterrupt(digitalPinToInterrupt(REFERENCE_PIN), referenceISR, RISING);
 
   // 3. Systemdaten-Modell initialisieren
@@ -811,8 +955,14 @@ void simulateMotorHardware();
 inline volatile bool webSimActive = false;
 inline volatile int32_t webSimCadence = 85;
 inline volatile float webSimSlope = 0.0f;
+inline volatile float webSimCr = 0.007f;
+inline volatile float webSimCw = 0.26f;
+inline volatile float webSimWind = 0.0f;
+inline volatile float webSimWeight = 120.0f;
+inline volatile int32_t webSimInkremente = 7;
 inline volatile uint32_t webSimRefTriggerUntil = 0;
 
+// ==============================================================================
 // Pulsgurt-Variablen (Core 0 -> Core 1)
 inline volatile int32_t rxHeartRate = 0;
 inline volatile int32_t rxHrBattery = 100;
@@ -821,7 +971,7 @@ inline volatile bool rxHrConnected = false;
 // ==============================================================================
 // HARDWARE-INTERRUPTS (ISRs)
 extern void cadenceISR();
-extern void encoderISR();
+//extern void encoderISR();
 extern void referenceISR();
 
 // ==============================================================================
@@ -935,6 +1085,16 @@ void calcCtrlMode()
 // ==============================================================================
 void calcGear()
 {
+  // Exaktes Zeitintervall dt seit dem letzten Aufruf bestimmen
+  static uint32_t lastCalcUs = 0;
+  uint32_t nowUs = micros();
+  float dt = (lastCalcUs == 0) ? 0.01f : (float)(nowUs - lastCalcUs) / 1000000.0f;
+  lastCalcUs = nowUs;
+  if (dt <= 0.0f || dt > 0.5f)
+    {
+      dt = 0.01f;
+    }
+
   if (systemData.currentGear < 1)
     systemData.currentGear = 1;
   if (systemData.currentGear > GEAR_COUNT)
@@ -943,87 +1103,112 @@ void calcGear()
   float activeRatio = GEAR_RATIOS[systemData.currentGear - 1];
   float wheelCircumferenceMeters = WHEEL_CIRCUMFERENCE_MM / 1000.0f;
 
-  // 1. Virtuelle Geschwindigkeit berechnen
+  // Web-Vorgaben absichern
+  float mass = (webData.systemWeightKg > 10.0f) ? webData.systemWeightKg : TOTAL_SYSTEM_WEIGHT_KG;
+  float cr = webData.crRollResist;
+  float cw = webData.cwAero;
+  float vw = webData.windSpeedMs;
+  float slopeDecimal = webData.targetSlope / 100.0f;
+  float angleRad = atanf(slopeDecimal);
+
+  // 1. Fahrergeschwindigkeit v_h aus Kadenz & GangÃ¼bersetzung (in m/s)
+  float cadenceHz = (float)systemData.cadenceRPM / 60.0f;
+  float v_h = cadenceHz * activeRatio * wheelCircumferenceMeters;
+
+  // 2. Ist-Inkremente direkt aus der am ET6 eingestellten Stufe (1..24) holen
+  int32_t et6Level = constrain(webData.manualInkremente, 1, MOTOR_POS_COUNT);
+  float effInkremente = (float)MOTOR_ABSPOS[et6Level - 1];
+
+  // 3. Vom Fahrer erbrachte Ergometer-Leistung Pe (W)
+  float pe_raw = 0.0f;
   if (systemData.cadenceRPM > 0)
     {
-      systemData.speedKmH = (float)systemData.cadenceRPM * activeRatio *
-                            wheelCircumferenceMeters * 0.06f;
+      pe_raw = expf(effInkremente / 211.8f) * powf((float)systemData.cadenceRPM, 1.7f) / 78.1f;
     }
-  else
+  systemData.currentPowerWatt = (uint32_t)roundf(pe_raw);
+
+  // 4. FahrwiderstandskrÃ¤fte (Hangabtrieb, Rollwiderstand, Luftwiderstand)
+  float v_act = systemData.speedMs;
+  float F_g = mass * GRAVITY_G * sinf(angleRad);
+  float F_r = (v_act > 0.01f || v_h > 0.01f) ? (mass * GRAVITY_G * cr * cosf(angleRad)) : 0.0f;
+
+  float v_rel = vw + v_act;
+  float F_a = cw * v_rel * fabsf(v_rel); // Vorzeichenrichtig bei starkem RÃ¼ckenwind
+
+  float F_ges = F_g + F_r + F_a;
+  systemData.totalForceN = F_ges;
+
+  // 5. Antrieb & Freilauf: Solange getreten wird (Kadenz > 0), treibt Pe das Rad an
+  float Pe_drive = (systemData.cadenceRPM > 0) ? pe_raw : 0.0f;
+
+  // Antriebskraft am Hinterrad (bei sehr kleiner Geschwindigkeit Anfahrmoment begrenzen)
+  float v_eff = (v_act > 0.5f) ? v_act : 0.5f;
+  float F_drive = (Pe_drive > 0.0f) ? (Pe_drive / v_eff) : 0.0f;
+
+  float accel = (F_drive - F_ges) / mass;
+  v_act = v_act + accel * dt;
+
+  // Kein RÃ¼ckwÃ¤rtsrollen im Stand simulieren
+  if (v_act < 0.0f)
     {
-      systemData.speedKmH = 0.0f;
+      v_act = 0.0f;
     }
 
-  // 2. Millimetergenaue Strecke aufaddieren
+  systemData.speedMs = v_act;
+  systemData.speedKmH = v_act * 3.6f;
+
+  // 6. Strecke aufaddieren
   if (gpioData.pedalPulseDetected)
     {
       float mmThisRotation = activeRatio * WHEEL_CIRCUMFERENCE_MM;
-      systemData.distanceMillimeters += (uint32_t)round(mmThisRotation);
+      systemData.distanceMillimeters += (uint32_t)roundf(mmThisRotation);
     }
 
-  // 3. Physikalische Leistungsberechnung am Berg & Drehmomente
-  if (systemData.cadenceRPM > 0 && systemData.speedKmH > 0.0f)
-    {
-      float v_ms = systemData.speedKmH / 3.6f;
-      float total_power = 0.0f;
+  // 7. Erforderliches Kurbelmoment Mk und Soll-Leistung berechnen
+  float F_ges_positive = (F_ges > 0.0f) ? F_ges : 0.0f;
+  float wheelRadius = wheelCircumferenceMeters / (2.0f * PI);
+  float Mk = (F_ges_positive * wheelRadius) / activeRatio;
 
-      if (systemData.controlMode == OpMode::SIMU)
-        {
-          float slope_decimal = webData.targetSlope / 100.0f;
-
-          float p_gravity =
-              TOTAL_SYSTEM_WEIGHT_KG * GRAVITY_G * slope_decimal * v_ms;
-          float p_roll =
-              TOTAL_SYSTEM_WEIGHT_KG * GRAVITY_G * CR_ROLL_RESIST * v_ms;
-          float p_aero = CW_AERO * (v_ms * v_ms * v_ms);
-
-          total_power = p_gravity + p_roll + p_aero;
-
-          if (total_power < 50.0f)
-            total_power = 50.0f;
-          if (total_power > 450.0f)
-            total_power = 450.0f;
-          systemData.targetPowerWatt = (int32_t)round(total_power);
-        }
-      else
-        {
-          systemData.targetPowerWatt = 50 + ((systemData.currentGear - 1) * 25);
-          total_power = (float)systemData.targetPowerWatt;
-        }
-
-      // Drehmoment an der Kurbel (M = P * 60 / (2 * pi * RPM))
-      systemData.targetTorqueNm =
-          (total_power * 60.0f) / (2.0f * PI * (float)systemData.cadenceRPM);
-    }
-  else
-    {
-      systemData.targetPowerWatt = 0;
-      systemData.targetTorqueNm = 0.0f;
-    }
-
-  if (systemData.targetTorqueNm > 80.0f)
-    {
-      systemData.targetTorqueNm = 80.0f;
-    }
+  systemData.targetTorqueNm = Mk;
+  systemData.targetPowerWatt = (uint32_t)roundf(F_ges_positive * v_act);
 }
 
 // ==============================================================================
 // 3. MOTORPOSITIONIERUNGS-BERECHNUNG (calcMotorPos)
 // ==============================================================================
 void calcMotorPos()
-// TemporÃ¤rer Platzhalter: Lineares Mapping auf deine 24 Motorstufen
-// (MOTOR_ABSPOS) Wir nehmen an, dass 0 Nm = Stufe 1 (0 Schritte) und 80 Nm =
-// Stufe 24 (680 Schritte) entspricht.
 {
-  float normalizedTorque = systemData.targetTorqueNm / 80.0f;
-  int32_t targetLevel = (int32_t)round(normalizedTorque * (float)(MOTOR_POS_COUNT - 1));
+  // Aus config.h: Inkremente = 211.8 * logf(1.553 * (Mk - 2.22))
+  float term = 1.553f * (systemData.targetTorqueNm - 2.22f);
+  int32_t targetSteps = 0;
 
-  if (targetLevel < 1)
-    targetLevel = 1;
-  if (targetLevel > MOTOR_POS_COUNT)
-    targetLevel = MOTOR_POS_COUNT;
+  if (term > 1.0f)
+    {
+      targetSteps = (int32_t)roundf(211.8f * logf(term));
+    }
 
-  gpioData.targetMotorPosition = MOTOR_ABSPOS[targetLevel - 1];
+  if (targetSteps < 0)
+    targetSteps = 0;
+  if (targetSteps > MOTOR_ABSPOS[MOTOR_POS_COUNT - 1])
+    targetSteps = MOTOR_ABSPOS[MOTOR_POS_COUNT - 1];
+
+  gpioData.targetMotorPosition = (uint32_t)targetSteps;
+
+  // Passende Schwerestufe (1 bis 24) aus MOTOR_ABSPOS heraussuchen
+  uint32_t bestLevel = 1;
+  int32_t minDiff = abs(targetSteps - MOTOR_ABSPOS[0]);
+
+  for (int32_t i = 1; i < MOTOR_POS_COUNT; i++)
+    {
+      int32_t diff = abs(targetSteps - MOTOR_ABSPOS[i]);
+      if (diff < minDiff)
+        {
+          minDiff = diff;
+          bestLevel = i + 1;
+        }
+    }
+
+  systemData.recommendedLevel = bestLevel;
 }
 
 
@@ -1302,8 +1487,13 @@ enum class MotorState : int32_t {
 // ==============================================================================
 struct WebSimData
 {
-  bool simActive;    // Strecken-Simulation auf Webseite aktiv
-  float targetSlope; // Soll-Steigung von der Webseite in %
+  bool simActive;           // Strecken-Simulation auf Webseite aktiv
+  float targetSlope;        // Soll-Steigung von der Webseite in %
+  float crRollResist;       // Rollwiderstandsbeiwert cr (Default 0.004)
+  float cwAero;             // Luftwiderstandsbeiwert * StirnflÃ¤che cw*A (Default 0.32)
+  float windSpeedMs;        // Windgeschwindigkeit vw in m/s (Default 0.0)
+  float systemWeightKg;     // Gesamtgewicht m in kg (Default 120.0)
+  int32_t manualInkremente; // Eingegebene Inkremente vom ET6 (Default 135 -> *2 = 270)
 };
 
 // ==============================================================================
@@ -1356,13 +1546,16 @@ struct GPIOHardwareData
 // ==============================================================================
 struct ErgometerData
 {
-  OpMode controlMode;   // Aktiver Steuerungsmodus (Homing, Manual, Puls, Simu)
-  uint32_t currentGear; // Aktueller virtueller Gang (1 bis 13)
-  float speedKmH;       // Berechnete virtuelle Geschwindigkeit in km/h
-  float targetTorqueNm; // Berechnetes Soll-Bremsmoment in Nm
-  uint32_t currentPowerWatt;    // Ist- Leistung in Watt
-  uint32_t targetPowerWatt;     // Soll- Leistung in Watt
-  uint32_t distanceMillimeters; // Gesamtstrecke in Millimetern
+OpMode controlMode;          // Aktiver Steuerungsmodus
+  uint32_t currentGear;        // Aktueller virtueller Gang (1 bis 13)
+  uint32_t recommendedLevel;   // Vorgeschlagene Schwerestufe (1 bis 24)
+  float speedMs;               // Virtuelle Ist-Geschwindigkeit v_act in m/s
+  float speedKmH;              // Berechnete virtuelle Geschwindigkeit in km/h
+  float targetTorqueNm;        // Berechnetes Soll-Bremsmoment Mk in Nm
+  float totalForceN;           // Gesamtwiderstandskraft Fges in N
+  uint32_t currentPowerWatt;   // Ist-Leistung Pe an der Kurbel in Watt
+  uint32_t targetPowerWatt;    // Erforderliche Fahrleistung in Watt
+  uint32_t distanceMillimeters;// Gesamtstrecke in Millimetern
 
   int32_t cadenceRPM;
   int32_t heartRateBPM;
@@ -1479,7 +1672,7 @@ void ErgometerLoop(void *pvParameters)
   for (;;)
     {
       main_prg();
-      vTaskDelay(pdMS_TO_TICKS(10));
+      vTaskDelay(pdMS_TO_TICKS(2));   // Taskzeit 2 Millisekunden
     }
 }
 
@@ -1556,7 +1749,7 @@ void webLog(const char *format, ...)
 }
 
 // ==============================================================================
-// WEB-OBERFLÃ„CHE (HTML + JS)
+// SEITE 1: GPIO-DIAGNOSE (/)
 // ==============================================================================
 // clang-format off
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
@@ -1583,6 +1776,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
     }
     header h1 { font-size: 1.25rem; font-weight: 700; color: var(--accent); }
+    .nav-group { display: flex; align-items: center; gap: 8px; }
+    .nav-link {
+      background: var(--accent); color: #0f172a; text-decoration: none;
+      padding: 5px 12px; border-radius: 8px; font-size: 0.85rem; font-weight: 700;
+    }
     .mode-badge {
       background: var(--card); border: 1px solid var(--border);
       padding: 4px 12px; border-radius: 999px; font-size: 0.85rem;
@@ -1626,8 +1824,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     .pill.on { background: rgba(34, 197, 94, 0.2); color: var(--green); border: 1px solid var(--green); }
     .pill.off { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid var(--red); }
-
-    /* Debug Terminal */
     .log-box {
       background: #090d16; border: 1px solid var(--border); border-radius: 8px;
       padding: 10px; height: 220px; overflow-y: auto;
@@ -1647,7 +1843,10 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
   <header>
     <h1>DIY-Smartbike</h1>
-    <span class="mode-badge" id="hdr-mode">LISTEN</span>
+    <div class="nav-group">
+      <a href="/physik" class="nav-link">Physik &rarr;</a>
+      <span class="mode-badge" id="hdr-mode">LISTEN</span>
+    </div>
   </header>
 
   <div class="mode-grid">
@@ -1686,7 +1885,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <span class="pill off" id="g11">Aus</span>
       </div>
     </div>
-   <div class="gpio-row">
+    <div class="gpio-row">
       <span class="gpio-name">Referenzschalter (GPIO 12)</span>
       <div class="gpio-right"><span class="pill off" id="g12">Aus</span></div>
     </div>
@@ -1696,7 +1895,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
 
-  <!-- LIVE DEBUG LOG -->
   <div class="card">
     <div class="card-header">
       <h2>Debug-Log (Zeitstempel ESP32)</h2>
@@ -1769,13 +1967,266 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 </body>
 </html>
 )rawliteral";
+
+// ==============================================================================
+// SEITE 2: FAHRPHYSIK & STUFENEMPFEHLUNG (/physik)
+// ==============================================================================
+// clang-format off
+const char PHYSIK_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DIY-Smartbike Fahrphysik</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      padding: 16px; max-width: 720px; margin: 0 auto;
+    }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 1.25rem; font-weight: 700; color: var(--accent); }
+    .nav-group { display: flex; align-items: center; gap: 8px; }
+    .nav-link {
+      background: var(--card); color: var(--accent); text-decoration: none;
+      border: 1px solid var(--border); padding: 5px 12px; border-radius: 8px;
+      font-size: 0.85rem; font-weight: 700;
+    }
+    .mode-badge {
+      background: var(--card); border: 1px solid var(--border);
+      padding: 4px 12px; border-radius: 999px; font-size: 0.85rem;
+      font-weight: 700; color: var(--green);
+    }
+    .rec-box {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(56, 189, 248, 0.12); border: 1px solid var(--accent);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+    }
+    .rec-label { font-size: 0.9rem; font-weight: 600; color: var(--text); }
+    .rec-sub { font-size: 0.8rem; color: var(--accent); margin-top: 4px; }
+    .rec-val { font-size: 1.85rem; font-weight: 800; color: var(--accent); }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+    }
+    .card h2 {
+      font-size: 0.85rem; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--muted); margin-bottom: 12px;
+    }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    }
+    .kpi {
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px;
+    }
+    .kpi-title { font-size: 0.78rem; color: var(--muted); }
+    .kpi-num { font-size: 1.25rem; font-weight: 700; margin-top: 2px; }
+    .kpi-num span { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+    .slider-block {
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; margin-bottom: 12px;
+    }
+    .slider-header {
+      display: flex; justify-content: space-between;
+      font-weight: 600; font-size: 0.95rem; margin-bottom: 8px;
+    }
+    .slider-val { color: var(--accent); font-weight: 700; }
+    input[type="range"] {
+      width: 100%; accent-color: var(--accent); height: 6px; cursor: pointer;
+    }
+    .input-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    }
+    .field {
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px;
+    }
+    .field label {
+      display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); padding: 7px 9px; border-radius: 6px;
+      font-size: 0.95rem; font-weight: 600;
+    }
+    .field input:disabled { opacity: 0.6; }
+    .apply-btn {
+      width: 100%; margin-top: 12px; padding: 12px; border-radius: 8px;
+      border: none; background: var(--accent); color: #0f172a;
+      font-size: 0.95rem; font-weight: 700; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Fahrphysik</h1>
+    <div class="nav-group">
+      <a href="/" class="nav-link">&larr; GPIOs</a>
+      <span class="mode-badge" id="hdr-mode">LISTEN</span>
+    </div>
+  </header>
+
+  <div class="rec-box">
+    <div>
+      <div class="rec-label">ESP-Empfehlung Schwerestufe</div>
+      <div class="rec-sub" id="rec-steps">Soll-Inkr: 0 | ET6-Inkr: 270</div>
+    </div>
+    <div class="rec-val" id="rec-level">Stufe 1</div>
+  </div>
+
+  <div class="card">
+    <h2>Live-Telemetrie</h2>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-title">Geschwindigkeit (v_act)</div>
+        <div class="kpi-num" id="val-speed">0.0 <span>km/h</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Kadenz (GPIO 11)</div>
+        <div class="kpi-num" id="val-cad">0 <span>rpm</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Ist-Leistung (Pe aus ET6)</div>
+        <div class="kpi-num" id="val-pwr-act">0 <span>W</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Soll-Leistung (Strecke)</div>
+        <div class="kpi-num" id="val-pwr-tgt">0 <span>W</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Kurbelmoment (Mk)</div>
+        <div class="kpi-num" id="val-torque">0.0 <span>Nm</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Gesamtwiderstand (Fges)</div>
+        <div class="kpi-num" id="val-force">0.0 <span>N</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Strecken- &amp; Fahrzeugparameter</h2>
+
+    <div class="slider-block">
+      <div class="slider-header">
+        <span>Steigung (s)</span>
+        <span class="slider-val" id="lbl-slope">0.0 %</span>
+      </div>
+      <input type="range" id="in-slope" min="-10" max="20" step="0.5" value="0"
+             oninput="onSlopeSlide(this.value)">
+    </div>
+
+    <div class="input-grid">
+      <div class="field">
+        <label for="in-inkr">Aktuelle ET6-Stufe (1 - 24)</label>
+        <input type="number" id="in-inkr" step="1" min="1" max="24" value="7" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-weight">Systemgewicht m (kg)</label>
+        <input type="number" id="in-weight" step="1" min="40" max="250" value="120" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-cr">Rollwiderstand (cr)</label>
+        <input type="number" id="in-cr" step="0.0005" min="0.001" max="0.05" value="0.007" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-cw">Luftwiderstand (cw * A)</label>
+        <input type="number" id="in-cw" step="0.01" min="0.05" max="1.5" value="0.26" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-wind">Windgeschwindigkeit (m/s)</label>
+        <input type="number" id="in-wind" step="0.5" min="-30" max="30" value="0" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label>Radumfang (fix)</label>
+        <input type="text" value="2200 mm" disabled>
+      </div>
+    </div>
+
+    <button class="apply-btn" onclick="sendParams()">Werte uebernehmen</button>
+  </div>
+
+  <script>
+    let initialized = false;
+
+    function onSlopeSlide(val) {
+      document.getElementById('lbl-slope').textContent = parseFloat(val).toFixed(1) + ' %';
+      sendParams();
+    }
+
+    function sendParams() {
+      const s = document.getElementById('in-slope').value;
+      const cr = document.getElementById('in-cr').value;
+      const cw = document.getElementById('in-cw').value;
+      const w = document.getElementById('in-wind').value;
+      const m = document.getElementById('in-weight').value;
+      const inkr = document.getElementById('in-inkr').value;
+
+      const url = '/physik_set?slope=' + encodeURIComponent(s) +
+                  '&cr=' + encodeURIComponent(cr) +
+                  '&cw=' + encodeURIComponent(cw) +
+                  '&wind=' + encodeURIComponent(w) +
+                  '&weight=' + encodeURIComponent(m) +
+                  '&inkr=' + encodeURIComponent(inkr);
+      fetch(url);
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch('/data');
+        const d = await res.json();
+
+        document.getElementById('hdr-mode').textContent = d.mode;
+        document.getElementById('rec-level').textContent = 'Stufe ' + d.recLevel;
+        document.getElementById('rec-steps').textContent =
+          'Soll-Inkr: ' + d.posTgt + ' | Aktive ET6-Stufe: ' + d.inkrInput;
+
+        document.getElementById('val-speed').innerHTML = d.speed.toFixed(1) + ' <span>km/h</span>';
+        document.getElementById('val-cad').innerHTML = d.cadence + ' <span>rpm</span>';
+        document.getElementById('val-pwr-act').innerHTML = d.pwrAct + ' <span>W</span>';
+        document.getElementById('val-pwr-tgt').innerHTML = d.pwrTgt + ' <span>W</span>';
+        document.getElementById('val-torque').innerHTML = d.torque.toFixed(1) + ' <span>Nm</span>';
+        document.getElementById('val-force').innerHTML = d.force.toFixed(1) + ' <span>N</span>';
+
+        if (!initialized) {
+          initialized = true;
+          document.getElementById('in-slope').value = d.slope;
+          document.getElementById('lbl-slope').textContent = d.slope.toFixed(1) + ' %';
+          document.getElementById('in-cr').value = d.cr;
+          document.getElementById('in-cw').value = d.cw;
+          document.getElementById('in-wind').value = d.wind;
+          document.getElementById('in-weight').value = d.weight;
+          document.getElementById('in-inkr').value = d.inkrInput;
+        }
+      } catch (e) {}
+    }
+
+    setInterval(fetchData, 250);
+    fetchData();
+  </script>
+</body>
+</html>
+)rawliteral";
 // clang-format on
+
 
 static const char *modeToString(OpMode m)
 {
-  switch (m)
-    {
-      case OpMode::LISTEN: return "LISTEN";
+switch (m)
+{
+case OpMode::LISTEN: return "LISTEN";
 case OpMode::HOMING: return "HOMING";
 case OpMode::MANUAL: return "MANUAL";
 case OpMode::PULS:   return "PULS";
@@ -1784,21 +2235,21 @@ default:             return "UNKNOWN";
 }
 }
 void handleRoot() { server.send_P(200, "text/html", INDEX_HTML); }
+void handlePhysik() { server.send_P(200, "text/html", PHYSIK_HTML); }
 // Hilfsfunktion: Escaped AnfÃ¼hrungszeichen fÃ¼r sauberes JSON
 static void appendJsonEscaped(String &dst, const char *src)
 {
-  dst += '"';
-  for (const char *p = src; *p; p++)
-    {
-      if (*p == '"' || *p == 92) // 92 = ASCII-Code fÃ¼r Backslash
-        {
-          dst += (char)92;
-        }
-      dst += *p;
-    }
-  dst += '"';
+dst += '"';
+for (const char *p = src; *p; p++)
+{
+if (*p == '"' || *p == 92)
+{
+dst += (char)92;
 }
-
+dst += *p;
+}
+dst += '"';
+}
 void handleData()
 {
   String logsJson = "[";
@@ -1818,7 +2269,7 @@ void handleData()
   portEXIT_CRITICAL(&logMux);
   logsJson += "]";
 
-  char headerJson[256];
+  char headerJson[512];
   snprintf(headerJson, sizeof(headerJson),
            "{"
            "\"mode\":\"%s\","
@@ -1831,6 +2282,19 @@ void handleData()
            "\"g13\":%s,"
            "\"cadence\":%ld,"
            "\"posAct\":%ld,"
+           "\"posTgt\":%lu,"
+           "\"recLevel\":%lu,"
+           "\"speed\":%.2f,"
+           "\"pwrAct\":%lu,"
+           "\"pwrTgt\":%lu,"
+           "\"torque\":%.2f,"
+           "\"force\":%.2f,"
+           "\"slope\":%.1f,"
+           "\"cr\":%.4f,"
+           "\"cw\":%.3f,"
+           "\"wind\":%.1f,"
+           "\"weight\":%.1f,"
+           "\"inkrInput\":%ld,"
            "\"logs\":",
            modeToString(systemData.controlMode),
            gpioData.motorPosOutputActive ? "true" : "false",
@@ -1838,10 +2302,23 @@ void handleData()
            gpioData.motorDriveNegActive ? "true" : "false",
            gpioData.encoderRawPulse ? "true" : "false",
            gpioData.cadenceRawPulse ? "true" : "false",
-           gpioData.referenceSwitchPressed ? "true" : "false",  // g12 = Referenzschalter (GPIO 12)
-           gpioData.supplyInkrementalActive ? "true" : "false", // g13 = Encoder-Versorgung (GPIO 13)
+           gpioData.referenceSwitchPressed ? "true" : "false",
+           gpioData.supplyInkrementalActive ? "true" : "false",
            (long)systemData.cadenceRPM,
-           (long)gpioData.actualMotorPosition);
+           (long)gpioData.actualMotorPosition,
+           (unsigned long)gpioData.targetMotorPosition,
+           (unsigned long)systemData.recommendedLevel,
+           systemData.speedKmH,
+           (unsigned long)systemData.currentPowerWatt,
+           (unsigned long)systemData.targetPowerWatt,
+           systemData.targetTorqueNm,
+           systemData.totalForceN,
+           webData.targetSlope,
+           webData.crRollResist,
+           webData.cwAero,
+           webData.windSpeedMs,
+           webData.systemWeightKg,
+           (long)webData.manualInkremente);
 
   String fullJson;
   fullJson.reserve(strlen(headerJson) + logsJson.length() + 4);
@@ -1851,7 +2328,16 @@ void handleData()
 
   server.send(200, "application/json", fullJson);
 }
-
+void handlePhysikSet()
+{
+if (server.hasArg("slope"))  webSimSlope = server.arg("slope").toFloat();
+if (server.hasArg("cr"))     webSimCr = server.arg("cr").toFloat();
+if (server.hasArg("cw"))     webSimCw = server.arg("cw").toFloat();
+if (server.hasArg("wind"))   webSimWind = server.arg("wind").toFloat();
+if (server.hasArg("weight")) webSimWeight = server.arg("weight").toFloat();
+if (server.hasArg("inkr"))   webSimInkremente = server.arg("inkr").toInt();
+server.send(200, "text/plain", "OK");
+}
 void handleResetPos()
 {
 isrEncoderCount = 0;
@@ -1875,12 +2361,15 @@ server.send(200, "text/plain", "OK");
 void WebDashboard_init()
 {
 server.on("/", handleRoot);
+server.on("/physik", handlePhysik);
+server.on("/physik_set", handlePhysikSet);
 server.on("/data", handleData);
 server.on("/mode", handleMode);
 server.on("/resetpos", HTTP_GET, handleResetPos);
 server.begin();
-WEB_LOG("Web-Dashboard aktiv auf Port 80.");
+WEB_LOG("Web-Dashboard aktiv auf Port 80 (/ und /physik).");
 }
+
 void handleWebDashboard() { server.handleClient(); }
 
 

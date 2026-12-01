@@ -15,8 +15,14 @@ void simulateMotorHardware();
 inline volatile bool webSimActive = false;
 inline volatile int32_t webSimCadence = 85;
 inline volatile float webSimSlope = 0.0f;
+inline volatile float webSimCr = 0.007f;
+inline volatile float webSimCw = 0.26f;
+inline volatile float webSimWind = 0.0f;
+inline volatile float webSimWeight = 120.0f;
+inline volatile int32_t webSimInkremente = 7;
 inline volatile uint32_t webSimRefTriggerUntil = 0;
 
+// ==============================================================================
 // Pulsgurt-Variablen (Core 0 -> Core 1)
 inline volatile int32_t rxHeartRate = 0;
 inline volatile int32_t rxHrBattery = 100;

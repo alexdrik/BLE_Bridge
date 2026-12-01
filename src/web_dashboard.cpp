@@ -52,7 +52,7 @@ void webLog(const char *format, ...)
 }
 
 // ==============================================================================
-// WEB-OBERFLÄCHE (HTML + JS)
+// SEITE 1: GPIO-DIAGNOSE (/)
 // ==============================================================================
 // clang-format off
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
@@ -79,6 +79,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
     }
     header h1 { font-size: 1.25rem; font-weight: 700; color: var(--accent); }
+    .nav-group { display: flex; align-items: center; gap: 8px; }
+    .nav-link {
+      background: var(--accent); color: #0f172a; text-decoration: none;
+      padding: 5px 12px; border-radius: 8px; font-size: 0.85rem; font-weight: 700;
+    }
     .mode-badge {
       background: var(--card); border: 1px solid var(--border);
       padding: 4px 12px; border-radius: 999px; font-size: 0.85rem;
@@ -122,8 +127,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     .pill.on { background: rgba(34, 197, 94, 0.2); color: var(--green); border: 1px solid var(--green); }
     .pill.off { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid var(--red); }
-
-    /* Debug Terminal */
     .log-box {
       background: #090d16; border: 1px solid var(--border); border-radius: 8px;
       padding: 10px; height: 220px; overflow-y: auto;
@@ -143,7 +146,10 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
   <header>
     <h1>DIY-Smartbike</h1>
-    <span class="mode-badge" id="hdr-mode">LISTEN</span>
+    <div class="nav-group">
+      <a href="/physik" class="nav-link">Physik &rarr;</a>
+      <span class="mode-badge" id="hdr-mode">LISTEN</span>
+    </div>
   </header>
 
   <div class="mode-grid">
@@ -182,7 +188,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <span class="pill off" id="g11">Aus</span>
       </div>
     </div>
-   <div class="gpio-row">
+    <div class="gpio-row">
       <span class="gpio-name">Referenzschalter (GPIO 12)</span>
       <div class="gpio-right"><span class="pill off" id="g12">Aus</span></div>
     </div>
@@ -192,7 +198,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
 
-  <!-- LIVE DEBUG LOG -->
   <div class="card">
     <div class="card-header">
       <h2>Debug-Log (Zeitstempel ESP32)</h2>
@@ -265,13 +270,266 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 </body>
 </html>
 )rawliteral";
+
+// ==============================================================================
+// SEITE 2: FAHRPHYSIK & STUFENEMPFEHLUNG (/physik)
+// ==============================================================================
+// clang-format off
+const char PHYSIK_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DIY-Smartbike Fahrphysik</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      padding: 16px; max-width: 720px; margin: 0 auto;
+    }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 1.25rem; font-weight: 700; color: var(--accent); }
+    .nav-group { display: flex; align-items: center; gap: 8px; }
+    .nav-link {
+      background: var(--card); color: var(--accent); text-decoration: none;
+      border: 1px solid var(--border); padding: 5px 12px; border-radius: 8px;
+      font-size: 0.85rem; font-weight: 700;
+    }
+    .mode-badge {
+      background: var(--card); border: 1px solid var(--border);
+      padding: 4px 12px; border-radius: 999px; font-size: 0.85rem;
+      font-weight: 700; color: var(--green);
+    }
+    .rec-box {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(56, 189, 248, 0.12); border: 1px solid var(--accent);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+    }
+    .rec-label { font-size: 0.9rem; font-weight: 600; color: var(--text); }
+    .rec-sub { font-size: 0.8rem; color: var(--accent); margin-top: 4px; }
+    .rec-val { font-size: 1.85rem; font-weight: 800; color: var(--accent); }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+    }
+    .card h2 {
+      font-size: 0.85rem; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--muted); margin-bottom: 12px;
+    }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    }
+    .kpi {
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px;
+    }
+    .kpi-title { font-size: 0.78rem; color: var(--muted); }
+    .kpi-num { font-size: 1.25rem; font-weight: 700; margin-top: 2px; }
+    .kpi-num span { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+    .slider-block {
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; margin-bottom: 12px;
+    }
+    .slider-header {
+      display: flex; justify-content: space-between;
+      font-weight: 600; font-size: 0.95rem; margin-bottom: 8px;
+    }
+    .slider-val { color: var(--accent); font-weight: 700; }
+    input[type="range"] {
+      width: 100%; accent-color: var(--accent); height: 6px; cursor: pointer;
+    }
+    .input-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    }
+    .field {
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px;
+    }
+    .field label {
+      display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); padding: 7px 9px; border-radius: 6px;
+      font-size: 0.95rem; font-weight: 600;
+    }
+    .field input:disabled { opacity: 0.6; }
+    .apply-btn {
+      width: 100%; margin-top: 12px; padding: 12px; border-radius: 8px;
+      border: none; background: var(--accent); color: #0f172a;
+      font-size: 0.95rem; font-weight: 700; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Fahrphysik</h1>
+    <div class="nav-group">
+      <a href="/" class="nav-link">&larr; GPIOs</a>
+      <span class="mode-badge" id="hdr-mode">LISTEN</span>
+    </div>
+  </header>
+
+  <div class="rec-box">
+    <div>
+      <div class="rec-label">ESP-Empfehlung Schwerestufe</div>
+      <div class="rec-sub" id="rec-steps">Soll-Inkr: 0 | ET6-Inkr: 270</div>
+    </div>
+    <div class="rec-val" id="rec-level">Stufe 1</div>
+  </div>
+
+  <div class="card">
+    <h2>Live-Telemetrie</h2>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-title">Geschwindigkeit (v_act)</div>
+        <div class="kpi-num" id="val-speed">0.0 <span>km/h</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Kadenz (GPIO 11)</div>
+        <div class="kpi-num" id="val-cad">0 <span>rpm</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Ist-Leistung (Pe aus ET6)</div>
+        <div class="kpi-num" id="val-pwr-act">0 <span>W</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Soll-Leistung (Strecke)</div>
+        <div class="kpi-num" id="val-pwr-tgt">0 <span>W</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Kurbelmoment (Mk)</div>
+        <div class="kpi-num" id="val-torque">0.0 <span>Nm</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-title">Gesamtwiderstand (Fges)</div>
+        <div class="kpi-num" id="val-force">0.0 <span>N</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Strecken- &amp; Fahrzeugparameter</h2>
+
+    <div class="slider-block">
+      <div class="slider-header">
+        <span>Steigung (s)</span>
+        <span class="slider-val" id="lbl-slope">0.0 %</span>
+      </div>
+      <input type="range" id="in-slope" min="-10" max="20" step="0.5" value="0"
+             oninput="onSlopeSlide(this.value)">
+    </div>
+
+    <div class="input-grid">
+      <div class="field">
+        <label for="in-inkr">Aktuelle ET6-Stufe (1 - 24)</label>
+        <input type="number" id="in-inkr" step="1" min="1" max="24" value="7" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-weight">Systemgewicht m (kg)</label>
+        <input type="number" id="in-weight" step="1" min="40" max="250" value="120" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-cr">Rollwiderstand (cr)</label>
+        <input type="number" id="in-cr" step="0.0005" min="0.001" max="0.05" value="0.007" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-cw">Luftwiderstand (cw * A)</label>
+        <input type="number" id="in-cw" step="0.01" min="0.05" max="1.5" value="0.26" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label for="in-wind">Windgeschwindigkeit (m/s)</label>
+        <input type="number" id="in-wind" step="0.5" min="-30" max="30" value="0" onchange="sendParams()">
+      </div>
+      <div class="field">
+        <label>Radumfang (fix)</label>
+        <input type="text" value="2200 mm" disabled>
+      </div>
+    </div>
+
+    <button class="apply-btn" onclick="sendParams()">Werte uebernehmen</button>
+  </div>
+
+  <script>
+    let initialized = false;
+
+    function onSlopeSlide(val) {
+      document.getElementById('lbl-slope').textContent = parseFloat(val).toFixed(1) + ' %';
+      sendParams();
+    }
+
+    function sendParams() {
+      const s = document.getElementById('in-slope').value;
+      const cr = document.getElementById('in-cr').value;
+      const cw = document.getElementById('in-cw').value;
+      const w = document.getElementById('in-wind').value;
+      const m = document.getElementById('in-weight').value;
+      const inkr = document.getElementById('in-inkr').value;
+
+      const url = '/physik_set?slope=' + encodeURIComponent(s) +
+                  '&cr=' + encodeURIComponent(cr) +
+                  '&cw=' + encodeURIComponent(cw) +
+                  '&wind=' + encodeURIComponent(w) +
+                  '&weight=' + encodeURIComponent(m) +
+                  '&inkr=' + encodeURIComponent(inkr);
+      fetch(url);
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch('/data');
+        const d = await res.json();
+
+        document.getElementById('hdr-mode').textContent = d.mode;
+        document.getElementById('rec-level').textContent = 'Stufe ' + d.recLevel;
+        document.getElementById('rec-steps').textContent =
+          'Soll-Inkr: ' + d.posTgt + ' | Aktive ET6-Stufe: ' + d.inkrInput;
+
+        document.getElementById('val-speed').innerHTML = d.speed.toFixed(1) + ' <span>km/h</span>';
+        document.getElementById('val-cad').innerHTML = d.cadence + ' <span>rpm</span>';
+        document.getElementById('val-pwr-act').innerHTML = d.pwrAct + ' <span>W</span>';
+        document.getElementById('val-pwr-tgt').innerHTML = d.pwrTgt + ' <span>W</span>';
+        document.getElementById('val-torque').innerHTML = d.torque.toFixed(1) + ' <span>Nm</span>';
+        document.getElementById('val-force').innerHTML = d.force.toFixed(1) + ' <span>N</span>';
+
+        if (!initialized) {
+          initialized = true;
+          document.getElementById('in-slope').value = d.slope;
+          document.getElementById('lbl-slope').textContent = d.slope.toFixed(1) + ' %';
+          document.getElementById('in-cr').value = d.cr;
+          document.getElementById('in-cw').value = d.cw;
+          document.getElementById('in-wind').value = d.wind;
+          document.getElementById('in-weight').value = d.weight;
+          document.getElementById('in-inkr').value = d.inkrInput;
+        }
+      } catch (e) {}
+    }
+
+    setInterval(fetchData, 250);
+    fetchData();
+  </script>
+</body>
+</html>
+)rawliteral";
 // clang-format on
+
 
 static const char *modeToString(OpMode m)
 {
-  switch (m)
-    {
-      case OpMode::LISTEN: return "LISTEN";
+switch (m)
+{
+case OpMode::LISTEN: return "LISTEN";
 case OpMode::HOMING: return "HOMING";
 case OpMode::MANUAL: return "MANUAL";
 case OpMode::PULS:   return "PULS";
@@ -280,21 +538,21 @@ default:             return "UNKNOWN";
 }
 }
 void handleRoot() { server.send_P(200, "text/html", INDEX_HTML); }
+void handlePhysik() { server.send_P(200, "text/html", PHYSIK_HTML); }
 // Hilfsfunktion: Escaped Anführungszeichen für sauberes JSON
 static void appendJsonEscaped(String &dst, const char *src)
 {
-  dst += '"';
-  for (const char *p = src; *p; p++)
-    {
-      if (*p == '"' || *p == 92) // 92 = ASCII-Code für Backslash
-        {
-          dst += (char)92;
-        }
-      dst += *p;
-    }
-  dst += '"';
+dst += '"';
+for (const char *p = src; *p; p++)
+{
+if (*p == '"' || *p == 92)
+{
+dst += (char)92;
 }
-
+dst += *p;
+}
+dst += '"';
+}
 void handleData()
 {
   String logsJson = "[";
@@ -314,7 +572,7 @@ void handleData()
   portEXIT_CRITICAL(&logMux);
   logsJson += "]";
 
-  char headerJson[256];
+  char headerJson[512];
   snprintf(headerJson, sizeof(headerJson),
            "{"
            "\"mode\":\"%s\","
@@ -327,6 +585,19 @@ void handleData()
            "\"g13\":%s,"
            "\"cadence\":%ld,"
            "\"posAct\":%ld,"
+           "\"posTgt\":%lu,"
+           "\"recLevel\":%lu,"
+           "\"speed\":%.2f,"
+           "\"pwrAct\":%lu,"
+           "\"pwrTgt\":%lu,"
+           "\"torque\":%.2f,"
+           "\"force\":%.2f,"
+           "\"slope\":%.1f,"
+           "\"cr\":%.4f,"
+           "\"cw\":%.3f,"
+           "\"wind\":%.1f,"
+           "\"weight\":%.1f,"
+           "\"inkrInput\":%ld,"
            "\"logs\":",
            modeToString(systemData.controlMode),
            gpioData.motorPosOutputActive ? "true" : "false",
@@ -334,10 +605,23 @@ void handleData()
            gpioData.motorDriveNegActive ? "true" : "false",
            gpioData.encoderRawPulse ? "true" : "false",
            gpioData.cadenceRawPulse ? "true" : "false",
-           gpioData.referenceSwitchPressed ? "true" : "false",  // g12 = Referenzschalter (GPIO 12)
-           gpioData.supplyInkrementalActive ? "true" : "false", // g13 = Encoder-Versorgung (GPIO 13)
+           gpioData.referenceSwitchPressed ? "true" : "false",
+           gpioData.supplyInkrementalActive ? "true" : "false",
            (long)systemData.cadenceRPM,
-           (long)gpioData.actualMotorPosition);
+           (long)gpioData.actualMotorPosition,
+           (unsigned long)gpioData.targetMotorPosition,
+           (unsigned long)systemData.recommendedLevel,
+           systemData.speedKmH,
+           (unsigned long)systemData.currentPowerWatt,
+           (unsigned long)systemData.targetPowerWatt,
+           systemData.targetTorqueNm,
+           systemData.totalForceN,
+           webData.targetSlope,
+           webData.crRollResist,
+           webData.cwAero,
+           webData.windSpeedMs,
+           webData.systemWeightKg,
+           (long)webData.manualInkremente);
 
   String fullJson;
   fullJson.reserve(strlen(headerJson) + logsJson.length() + 4);
@@ -347,7 +631,16 @@ void handleData()
 
   server.send(200, "application/json", fullJson);
 }
-
+void handlePhysikSet()
+{
+if (server.hasArg("slope"))  webSimSlope = server.arg("slope").toFloat();
+if (server.hasArg("cr"))     webSimCr = server.arg("cr").toFloat();
+if (server.hasArg("cw"))     webSimCw = server.arg("cw").toFloat();
+if (server.hasArg("wind"))   webSimWind = server.arg("wind").toFloat();
+if (server.hasArg("weight")) webSimWeight = server.arg("weight").toFloat();
+if (server.hasArg("inkr"))   webSimInkremente = server.arg("inkr").toInt();
+server.send(200, "text/plain", "OK");
+}
 void handleResetPos()
 {
 isrEncoderCount = 0;
@@ -371,10 +664,13 @@ server.send(200, "text/plain", "OK");
 void WebDashboard_init()
 {
 server.on("/", handleRoot);
+server.on("/physik", handlePhysik);
+server.on("/physik_set", handlePhysikSet);
 server.on("/data", handleData);
 server.on("/mode", handleMode);
 server.on("/resetpos", HTTP_GET, handleResetPos);
 server.begin();
-WEB_LOG("Web-Dashboard aktiv auf Port 80.");
+WEB_LOG("Web-Dashboard aktiv auf Port 80 (/ und /physik).");
 }
+
 void handleWebDashboard() { server.handleClient(); }

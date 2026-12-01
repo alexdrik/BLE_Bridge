@@ -72,6 +72,16 @@ void calcCtrlMode()
 // ==============================================================================
 void calcGear()
 {
+  // Exaktes Zeitintervall dt seit dem letzten Aufruf bestimmen
+  static uint32_t lastCalcUs = 0;
+  uint32_t nowUs = micros();
+  float dt = (lastCalcUs == 0) ? 0.01f : (float)(nowUs - lastCalcUs) / 1000000.0f;
+  lastCalcUs = nowUs;
+  if (dt <= 0.0f || dt > 0.5f)
+    {
+      dt = 0.01f;
+    }
+
   if (systemData.currentGear < 1)
     systemData.currentGear = 1;
   if (systemData.currentGear > GEAR_COUNT)
@@ -80,85 +90,110 @@ void calcGear()
   float activeRatio = GEAR_RATIOS[systemData.currentGear - 1];
   float wheelCircumferenceMeters = WHEEL_CIRCUMFERENCE_MM / 1000.0f;
 
-  // 1. Virtuelle Geschwindigkeit berechnen
+  // Web-Vorgaben absichern
+  float mass = (webData.systemWeightKg > 10.0f) ? webData.systemWeightKg : TOTAL_SYSTEM_WEIGHT_KG;
+  float cr = webData.crRollResist;
+  float cw = webData.cwAero;
+  float vw = webData.windSpeedMs;
+  float slopeDecimal = webData.targetSlope / 100.0f;
+  float angleRad = atanf(slopeDecimal);
+
+  // 1. Fahrergeschwindigkeit v_h aus Kadenz & Gangübersetzung (in m/s)
+  float cadenceHz = (float)systemData.cadenceRPM / 60.0f;
+  float v_h = cadenceHz * activeRatio * wheelCircumferenceMeters;
+
+  // 2. Ist-Inkremente direkt aus der am ET6 eingestellten Stufe (1..24) holen
+  int32_t et6Level = constrain(webData.manualInkremente, 1, MOTOR_POS_COUNT);
+  float effInkremente = (float)MOTOR_ABSPOS[et6Level - 1];
+
+  // 3. Vom Fahrer erbrachte Ergometer-Leistung Pe (W)
+  float pe_raw = 0.0f;
   if (systemData.cadenceRPM > 0)
     {
-      systemData.speedKmH = (float)systemData.cadenceRPM * activeRatio *
-                            wheelCircumferenceMeters * 0.06f;
+      pe_raw = expf(effInkremente / 211.8f) * powf((float)systemData.cadenceRPM, 1.7f) / 78.1f;
     }
-  else
+  systemData.currentPowerWatt = (uint32_t)roundf(pe_raw);
+
+  // 4. Fahrwiderstandskräfte (Hangabtrieb, Rollwiderstand, Luftwiderstand)
+  float v_act = systemData.speedMs;
+  float F_g = mass * GRAVITY_G * sinf(angleRad);
+  float F_r = (v_act > 0.01f || v_h > 0.01f) ? (mass * GRAVITY_G * cr * cosf(angleRad)) : 0.0f;
+
+  float v_rel = vw + v_act;
+  float F_a = cw * v_rel * fabsf(v_rel); // Vorzeichenrichtig bei starkem Rückenwind
+
+  float F_ges = F_g + F_r + F_a;
+  systemData.totalForceN = F_ges;
+
+  // 5. Antrieb & Freilauf: Solange getreten wird (Kadenz > 0), treibt Pe das Rad an
+  float Pe_drive = (systemData.cadenceRPM > 0) ? pe_raw : 0.0f;
+
+  // Antriebskraft am Hinterrad (bei sehr kleiner Geschwindigkeit Anfahrmoment begrenzen)
+  float v_eff = (v_act > 0.5f) ? v_act : 0.5f;
+  float F_drive = (Pe_drive > 0.0f) ? (Pe_drive / v_eff) : 0.0f;
+
+  float accel = (F_drive - F_ges) / mass;
+  v_act = v_act + accel * dt;
+
+  // Kein Rückwärtsrollen im Stand simulieren
+  if (v_act < 0.0f)
     {
-      systemData.speedKmH = 0.0f;
+      v_act = 0.0f;
     }
 
-  // 2. Millimetergenaue Strecke aufaddieren
+  systemData.speedMs = v_act;
+  systemData.speedKmH = v_act * 3.6f;
+
+  // 6. Strecke aufaddieren
   if (gpioData.pedalPulseDetected)
     {
       float mmThisRotation = activeRatio * WHEEL_CIRCUMFERENCE_MM;
-      systemData.distanceMillimeters += (uint32_t)round(mmThisRotation);
+      systemData.distanceMillimeters += (uint32_t)roundf(mmThisRotation);
     }
 
-  // 3. Physikalische Leistungsberechnung am Berg & Drehmomente
-  if (systemData.cadenceRPM > 0 && systemData.speedKmH > 0.0f)
-    {
-      float v_ms = systemData.speedKmH / 3.6f;
-      float total_power = 0.0f;
+  // 7. Erforderliches Kurbelmoment Mk und Soll-Leistung berechnen
+  float F_ges_positive = (F_ges > 0.0f) ? F_ges : 0.0f;
+  float wheelRadius = wheelCircumferenceMeters / (2.0f * PI);
+  float Mk = (F_ges_positive * wheelRadius) / activeRatio;
 
-      if (systemData.controlMode == OpMode::SIMU)
-        {
-          float slope_decimal = webData.targetSlope / 100.0f;
-
-          float p_gravity =
-              TOTAL_SYSTEM_WEIGHT_KG * GRAVITY_G * slope_decimal * v_ms;
-          float p_roll =
-              TOTAL_SYSTEM_WEIGHT_KG * GRAVITY_G * CR_ROLL_RESIST * v_ms;
-          float p_aero = CW_AERO * (v_ms * v_ms * v_ms);
-
-          total_power = p_gravity + p_roll + p_aero;
-
-          if (total_power < 50.0f)
-            total_power = 50.0f;
-          if (total_power > 450.0f)
-            total_power = 450.0f;
-          systemData.targetPowerWatt = (int32_t)round(total_power);
-        }
-      else
-        {
-          systemData.targetPowerWatt = 50 + ((systemData.currentGear - 1) * 25);
-          total_power = (float)systemData.targetPowerWatt;
-        }
-
-      // Drehmoment an der Kurbel (M = P * 60 / (2 * pi * RPM))
-      systemData.targetTorqueNm =
-          (total_power * 60.0f) / (2.0f * PI * (float)systemData.cadenceRPM);
-    }
-  else
-    {
-      systemData.targetPowerWatt = 0;
-      systemData.targetTorqueNm = 0.0f;
-    }
-
-  if (systemData.targetTorqueNm > 80.0f)
-    {
-      systemData.targetTorqueNm = 80.0f;
-    }
+  systemData.targetTorqueNm = Mk;
+  systemData.targetPowerWatt = (uint32_t)roundf(F_ges_positive * v_act);
 }
 
 // ==============================================================================
 // 3. MOTORPOSITIONIERUNGS-BERECHNUNG (calcMotorPos)
 // ==============================================================================
 void calcMotorPos()
-// Temporärer Platzhalter: Lineares Mapping auf deine 24 Motorstufen
-// (MOTOR_ABSPOS) Wir nehmen an, dass 0 Nm = Stufe 1 (0 Schritte) und 80 Nm =
-// Stufe 24 (680 Schritte) entspricht.
 {
-  float normalizedTorque = systemData.targetTorqueNm / 80.0f;
-  int32_t targetLevel = (int32_t)round(normalizedTorque * (float)(MOTOR_POS_COUNT - 1));
+  // Aus config.h: Inkremente = 211.8 * logf(1.553 * (Mk - 2.22))
+  float term = 1.553f * (systemData.targetTorqueNm - 2.22f);
+  int32_t targetSteps = 0;
 
-  if (targetLevel < 1)
-    targetLevel = 1;
-  if (targetLevel > MOTOR_POS_COUNT)
-    targetLevel = MOTOR_POS_COUNT;
+  if (term > 1.0f)
+    {
+      targetSteps = (int32_t)roundf(211.8f * logf(term));
+    }
 
-  gpioData.targetMotorPosition = MOTOR_ABSPOS[targetLevel - 1];
+  if (targetSteps < 0)
+    targetSteps = 0;
+  if (targetSteps > MOTOR_ABSPOS[MOTOR_POS_COUNT - 1])
+    targetSteps = MOTOR_ABSPOS[MOTOR_POS_COUNT - 1];
+
+  gpioData.targetMotorPosition = (uint32_t)targetSteps;
+
+  // Passende Schwerestufe (1 bis 24) aus MOTOR_ABSPOS heraussuchen
+  uint32_t bestLevel = 1;
+  int32_t minDiff = abs(targetSteps - MOTOR_ABSPOS[0]);
+
+  for (int32_t i = 1; i < MOTOR_POS_COUNT; i++)
+    {
+      int32_t diff = abs(targetSteps - MOTOR_ABSPOS[i]);
+      if (diff < minDiff)
+        {
+          minDiff = diff;
+          bestLevel = i + 1;
+        }
+    }
+
+  systemData.recommendedLevel = bestLevel;
 }

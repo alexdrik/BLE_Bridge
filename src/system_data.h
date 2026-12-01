@@ -31,8 +31,13 @@ enum class MotorState : int32_t {
 // ==============================================================================
 struct WebSimData
 {
-  bool simActive;    // Strecken-Simulation auf Webseite aktiv
-  float targetSlope; // Soll-Steigung von der Webseite in %
+  bool simActive;           // Strecken-Simulation auf Webseite aktiv
+  float targetSlope;        // Soll-Steigung von der Webseite in %
+  float crRollResist;       // Rollwiderstandsbeiwert cr (Default 0.004)
+  float cwAero;             // Luftwiderstandsbeiwert * Stirnfläche cw*A (Default 0.32)
+  float windSpeedMs;        // Windgeschwindigkeit vw in m/s (Default 0.0)
+  float systemWeightKg;     // Gesamtgewicht m in kg (Default 120.0)
+  int32_t manualInkremente; // Eingegebene Inkremente vom ET6 (Default 135 -> *2 = 270)
 };
 
 // ==============================================================================
@@ -85,13 +90,16 @@ struct GPIOHardwareData
 // ==============================================================================
 struct ErgometerData
 {
-  OpMode controlMode;   // Aktiver Steuerungsmodus (Homing, Manual, Puls, Simu)
-  uint32_t currentGear; // Aktueller virtueller Gang (1 bis 13)
-  float speedKmH;       // Berechnete virtuelle Geschwindigkeit in km/h
-  float targetTorqueNm; // Berechnetes Soll-Bremsmoment in Nm
-  uint32_t currentPowerWatt;    // Ist- Leistung in Watt
-  uint32_t targetPowerWatt;     // Soll- Leistung in Watt
-  uint32_t distanceMillimeters; // Gesamtstrecke in Millimetern
+OpMode controlMode;          // Aktiver Steuerungsmodus
+  uint32_t currentGear;        // Aktueller virtueller Gang (1 bis 13)
+  uint32_t recommendedLevel;   // Vorgeschlagene Schwerestufe (1 bis 24)
+  float speedMs;               // Virtuelle Ist-Geschwindigkeit v_act in m/s
+  float speedKmH;              // Berechnete virtuelle Geschwindigkeit in km/h
+  float targetTorqueNm;        // Berechnetes Soll-Bremsmoment Mk in Nm
+  float totalForceN;           // Gesamtwiderstandskraft Fges in N
+  uint32_t currentPowerWatt;   // Ist-Leistung Pe an der Kurbel in Watt
+  uint32_t targetPowerWatt;    // Erforderliche Fahrleistung in Watt
+  uint32_t distanceMillimeters;// Gesamtstrecke in Millimetern
 
   int32_t cadenceRPM;
   int32_t heartRateBPM;

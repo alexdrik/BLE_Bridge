@@ -8,6 +8,11 @@ void getWebInputs()
 {
   webData.simActive = webSimActive;
   webData.targetSlope = webSimSlope;
+  webData.crRollResist = webSimCr;
+  webData.cwAero = webSimCw;
+  webData.windSpeedMs = webSimWind;
+  webData.systemWeightKg = webSimWeight;
+  webData.manualInkremente = webSimInkremente;
 }
 
 // ==============================================================================
@@ -126,47 +131,84 @@ void getGPIOInputs()
   // GPIO 12: Referenzschalter (Active-HIGH: HIGH = am Referenzpunkt)
   gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == HIGH);
 
-  // --- RICHTUNG MIT 150ms NACHLAUF-SPEICHER BESTIMMEN ---
+  // --- RICHTUNG MIT 250ms NACHLAUF-SPEICHER BESTIMMEN ---
   static bool lastDirWasNeg = false;
   static uint32_t lastNegActiveMs = 0;
 
-  if (gpioData.motorDriveNegActive)
+  if (systemData.controlMode == OpMode::LISTEN)
     {
-      lastDirWasNeg = true;
-      lastNegActiveMs = nowMs;
-    }
-  else if (nowMs - lastNegActiveMs > 150) // 150 ms Nachlaufzeit für Getriebe & RC-Flanke
-    {
-      lastDirWasNeg = false;
-    }
-
-  // --- ZYKLISCHE ABFRAGE INKREMENTALGEBER ---
-  static uint8_t lastEncoderState = 1; // Ruhepegel ist 3.3V (HIGH = 1)
-  uint8_t currentEncoderState = (digitalRead(INKREMENTAL_PIN) == HIGH) ? 1 : 0;
-
-  if (currentEncoderPowered)
-    {
-      // Gefilterte steigende Flanke (0 -> 1) auswerten
-      if (lastEncoderState == 0 && currentEncoderState == 1)
+      if (gpioData.motorDriveNegActive)
         {
-          if (lastDirWasNeg)
-            {
-              isrEncoderCount = isrEncoderCount - 1;
-            }
-          else
-            {
-              isrEncoderCount = isrEncoderCount + 1;
-            }
+          lastDirWasNeg = true;
+          lastNegActiveMs = nowMs;
         }
-      lastEncoderState = currentEncoderState;
+      else if (nowMs - lastNegActiveMs > 250) // 250 ms Nachlaufzeit für Getriebe & RC-Flanke
+        {
+          lastDirWasNeg = false;
+        }
     }
   else
     {
-      lastEncoderState = 1; // Bei ausgeschalteter Versorgung auf Ruhepegel 1 halten
+      lastDirWasNeg = !gpioData.activeDirectionPos;
     }
-   
-  // GPIO 12: Referenzschalter (Active-HIGH: HIGH = am Referenzpunkt)
-  gpioData.referenceSwitchPressed = (digitalRead(REFERENCE_PIN) == HIGH);
+
+  // --- ZYKLISCHE ABFRAGE INKREMENTALGEBER (2ms-Takt, 6ms Entprellung + Referenz-Nullung) ---
+  static uint8_t stableEncoderState = 1; // Ruhepegel ist 3.3V (HIGH = 1)
+  static uint8_t debounceCounter = 0;
+  static uint32_t lastStepUs = 0;
+  static bool prevRefPressed = false;
+  uint8_t rawEncoderState = (digitalRead(INKREMENTAL_PIN) == HIGH) ? 1 : 0;
+
+  if (currentEncoderPowered)
+    {
+      if (rawEncoderState != stableEncoderState)
+        {
+          debounceCounter++;
+          // Erst nach 3 gleichen Samples (= 6 ms stabil) als echten Pegelwechsel akzeptieren
+          if (debounceCounter >= 2)
+            {
+              uint8_t prevState = stableEncoderState;
+              stableEncoderState = rawEncoderState;
+              debounceCounter = 0;
+
+              // Steigende Flanke (0 -> 1) auswerten
+              if (prevState == 0 && stableEncoderState == 1)
+                {
+                  if (lastDirWasNeg)
+                    {
+                      isrEncoderCount = isrEncoderCount - 1;
+                    }
+                  else
+                    {
+                      isrEncoderCount = isrEncoderCount + 1;
+                    }
+
+                  uint32_t dtUs = (lastStepUs == 0) ? 0 : (nowMicros - lastStepUs);
+                  lastStepUs = nowMicros;
+                  WEB_LOG("ENC (2ms) | dt=%5lu us | Dir:%s | Pos:%4ld | Ref:%d",
+                          dtUs, lastDirWasNeg ? "NEG" : "POS",
+                          (long)isrEncoderCount, gpioData.referenceSwitchPressed ? 1 : 0);
+                }
+            }
+        }
+      else
+        {
+          debounceCounter = 0;
+        }
+    }
+  else
+    {
+      stableEncoderState = 1;
+      debounceCounter = 0;
+    }
+
+  // --- REFERENZSCHALTER (GPIO 12): Bei Flanke auf HIGH (0 -> 1) auf 0 synchronisieren ---
+  if (gpioData.referenceSwitchPressed && !prevRefPressed)
+    {
+      WEB_LOG("REF (2ms) -> HIGH | Nullung von %ld auf 0!", (long)isrEncoderCount);
+      isrEncoderCount = 0;
+    }
+  prevRefPressed = gpioData.referenceSwitchPressed;
 
   // --- 2. KADENZ BERECHNEN ---
   if (nowMicros - isrLastCadenceTime > 3000000)
@@ -210,8 +252,7 @@ void getGPIOInputs()
   // --- 4. IST-MOTORPOSITION SPEICHERN ---
   gpioData.actualMotorPosition = (int32_t)isrEncoderCount;
 
-  // --- 5. ISR-EVENT-LOG INS WEB-DASHBOARD AUSGEBEN ---
-  static uint32_t lastPrintedEventUs = 0;
+  // --- 5. VERBLEIBENDE REF-ISR-EVENTS INS WEB-DASHBOARD AUSGEBEN ---
   uint8_t safetyCount = 0;
   while (isrLogRead < isrLogWrite && safetyCount < ISR_LOG_SIZE)
     {
@@ -225,15 +266,7 @@ void getGPIOInputs()
       isrLogRead++;
       safetyCount++;
 
-      uint32_t dtUs = (lastPrintedEventUs == 0) ? 0 : (ev.timeUs - lastPrintedEventUs);
-      lastPrintedEventUs = ev.timeUs;
-
-      if (ev.type == 1)
-        {
-          WEB_LOG("ENC | dt=%5lu us | Dir:%s | Pos:%4ld | Ref:%d",
-                  dtUs, ev.dirNeg ? "NEG" : "POS", (long)ev.posAfter, ev.refState);
-        }
-      else if (ev.type == 2)
+      if (ev.type == 2)
         {
           if (ev.refState)
             {
@@ -244,6 +277,5 @@ void getGPIOInputs()
               WEB_LOG("REF (GPIO 12) -> LOW (0)  | Pos:%4ld (Dir:%s)", (long)ev.posAfter, ev.dirNeg ? "NEG" : "POS");
             }
         }
-  }
+    }
 }
-
